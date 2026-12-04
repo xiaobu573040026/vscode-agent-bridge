@@ -75,8 +75,10 @@ const CONFIG: Record<string, unknown> = {
 const ROOT = process.platform === "win32" ? "C:/mock-workspace" : "/mock-workspace";
 
 const folder = { name: "mock-workspace", index: 0, uri: new Uri(ROOT) };
+// Second root so multi-root behaviour (one pipe per folder) is exercised.
+const folderB = { name: "mock-second", index: 1, uri: new Uri(ROOT + "-second") };
 
-export const workspaceFolders = [folder];
+export const workspaceFolders = [folder, folderB];
 
 function makeDoc(uri: Uri, text: string) {
   const lines = text.split(/\r?\n/);

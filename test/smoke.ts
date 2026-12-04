@@ -151,6 +151,12 @@ async function main(): Promise<void> {
   const wsText = ws.result?.content?.[0]?.text ?? "";
   check("list_workspaces reports channel", wsText.includes("channel") && wsText.includes(ROOT), wsText.slice(0, 200));
 
+  // Multi-root: every folder must expose its own address, otherwise only the first root is reachable.
+  const wsJson = JSON.parse(wsText) as { folders?: Array<{ fsPath?: string; channel?: string }> };
+  const channels = (wsJson.folders ?? []).map((f) => f.channel);
+  check("list_workspaces lists every root", (wsJson.folders ?? []).length >= 2, wsText.slice(0, 200));
+  check("each root has a distinct channel", channels.length >= 2 && channels[0] !== channels[1], JSON.stringify(channels));
+
   const unknown = (await client.request("tools/call", { name: "nope", arguments: {} })) as {
     result?: { isError?: boolean; content?: Array<{ text?: string }> };
   };

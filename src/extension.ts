@@ -18,7 +18,9 @@ const GROUPS: ToolGroup[] = ["sense", "edit", "run", "collaborate"];
 let output: vscode.OutputChannel;
 let store: Store;
 let registry: ToolRegistry;
-let pipeServer: PipeServer | undefined;
+// One pipe per workspace folder: a multi-root window has several roots and each
+// needs its own address, otherwise only the first root is reachable.
+let pipeServers: PipeServer[] = [];
 let httpServer: HttpServer | undefined;
 let terminalService: TerminalService;
 let statusItem: vscode.StatusBarItem;
@@ -48,14 +50,16 @@ function workspaceRoot(): string | undefined {
   return (match ?? folders[0]).uri.fsPath;
 }
 
-function makeHost(): RpcHost {
+function makeHost(folder?: vscode.WorkspaceFolder): RpcHost {
   return {
     registry,
     groups: enabledGroups,
     makeContext(client: string): ToolContext {
       return {
         client,
-        workspaceFolder: vscode.workspace.workspaceFolders?.[0],
+        // The folder a request belongs to is decided by the pipe it arrived on,
+        // so a client connected to the second root gets that root's boundaries.
+        workspaceFolder: folder ?? vscode.workspace.workspaceFolders?.[0],
         log,
         async requireApproval(reason: string): Promise<boolean> {
           const mode = config().get<string>("security.approvalMode", "destructive-only");
@@ -76,18 +80,29 @@ async function startServers(): Promise<void> {
     return;
   }
 
-  const host = makeHost();
-  const root = workspaceRoot();
+  const folders = vscode.workspace.workspaceFolders ?? [];
   lastError = undefined;
   try {
-    if (config().get<boolean>("transport.pipe", true) && root) {
-      pipeServer = new PipeServer(pipePath(root), host, log);
-      await pipeServer.start();
+    if (config().get<boolean>("transport.pipe", true) && folders.length) {
+      const failures: string[] = [];
+      for (const folder of folders) {
+        // Each root gets its own host bound to that folder; one failing root must
+        // not take the others down.
+        const server = new PipeServer(pipePath(folder.uri.fsPath), makeHost(folder), log);
+        try {
+          await server.start();
+          pipeServers.push(server);
+        } catch (err) {
+          failures.push(folder.name + ": " + (err as Error).message);
+        }
+      }
+      if (!pipeServers.length && failures.length) throw new Error(failures.join("; "));
+      if (failures.length) log("pipe unavailable for " + failures.join("; "));
     }
     if (config().get<boolean>("transport.http", false)) {
       httpServer = new HttpServer(
         { port: config().get<number>("http.port", 3921), token: config().get<string>("http.token", "") || undefined },
-        host,
+        makeHost(),
         log,
       );
       await httpServer.start();
@@ -104,10 +119,8 @@ async function startServers(): Promise<void> {
 }
 
 async function stopServers(): Promise<void> {
-  if (pipeServer) {
-    await pipeServer.stop();
-    pipeServer = undefined;
-  }
+  for (const server of pipeServers) await server.stop();
+  pipeServers = [];
   if (httpServer) {
     await httpServer.stop();
     httpServer = undefined;
@@ -118,12 +131,15 @@ async function stopServers(): Promise<void> {
 
 function updateStatus(): void {
   if (!statusItem) return;
-  const conns = (pipeServer?.connections() ?? 0) + (httpServer?.connections() ?? 0);
+  const pipeConns = pipeServers.reduce((sum, server) => sum + server.connections(), 0);
+  const conns = pipeConns + (httpServer?.connections() ?? 0);
   statusItem.text = serverState === "running" ? "$(plug) Bridge " + (conns || "") : "$(debug-disconnect) Bridge";
   statusItem.tooltip = [
     "VSCode Agent Bridge " + SERVER_VERSION,
     "状态: " + serverState,
-    pipeServer ? "管道: " + pipeServer.address : "管道: 关闭",
+    pipeServers.length
+      ? "管道: " + pipeServers.length + " 条 (" + pipeServers.map((s) => s.address).join(", ") + ")"
+      : "管道: 关闭",
     httpServer ? "HTTP: " + httpServer.address : "HTTP: 关闭",
     "今日调用: " + store.totalCalls(),
     lastError ? "错误: " + lastError : "",
@@ -149,7 +165,12 @@ export function getState(): unknown {
     uptimeMs: store.uptimeMs(),
     totals: { calls: store.totalCalls(), errors: store.totalErrors() },
     transports: {
-      pipe: { enabled: config().get<boolean>("transport.pipe", true), address: pipeServer?.address ?? (workspaceRoot() ? pipePath(workspaceRoot()!) : ""), connections: pipeServer?.connections() ?? 0 },
+      pipe: {
+        enabled: config().get<boolean>("transport.pipe", true),
+        address: pipeServers[0]?.address ?? (workspaceRoot() ? pipePath(workspaceRoot()!) : ""),
+        channels: pipeServers.map((s) => ({ address: s.address, connections: s.connections() })),
+        connections: pipeServers.reduce((sum, server) => sum + server.connections(), 0),
+      },
       http: { enabled: config().get<boolean>("transport.http", false), address: httpServer?.address ?? "", connections: httpServer?.connections() ?? 0 },
     },
     security: {

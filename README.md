@@ -91,6 +91,8 @@ node dist/cli.js call read_file_range --json '{"file":"src/index.ts","startLine"
 }
 ```
 
+多根工作区（一个窗口里加了多个文件夹）时，每个根各有一条管道，客户端用 `--workspace` 指向哪个根就连哪条；`list_workspaces` 会列出每个根各自的通道。
+
 > 管道名由工作区路径决定：`\\.\pipe\vscode-agent-bridge-<md5(规范化路径) 前 8 位>`。
 > 路径先统一成小写正斜杠再取哈希，因此 `C:\Repo` 与 `c:/repo` 指向同一个通道——这是上游工具踩过的坑，我们在协议层就消掉了。
 
