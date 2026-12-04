@@ -103,9 +103,12 @@ async function main(): Promise<void> {
   await client.connect();
 
   const init = (await client.request("initialize", { protocolVersion: "2025-06-18", clientInfo: { name: "smoke", version: "0" } })) as {
-    result?: { serverInfo?: { name?: string }; capabilities?: { tools?: unknown } };
+    result?: { serverInfo?: { name?: string; version?: string }; capabilities?: { tools?: unknown } };
   };
   check("initialize returns serverInfo", init.result?.serverInfo?.name === "vscode-agent-bridge", JSON.stringify(init));
+  // Version must come from the manifest, never a copied literal (0.1.1/0.1.2 both regressed here).
+  const manifestVersion = (require("../package.json") as { version: string }).version;
+  check("serverInfo.version matches package.json", init.result?.serverInfo?.version === manifestVersion, "got " + init.result?.serverInfo?.version + " expected " + manifestVersion);
   check("initialize advertises tools capability", !!init.result?.capabilities?.tools);
 
   const list = (await client.request("tools/list")) as { result?: { tools?: Array<{ name: string; inputSchema: { type?: string } }> } };

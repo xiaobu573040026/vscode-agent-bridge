@@ -11,8 +11,7 @@
 import * as net from "net";
 import * as path from "path";
 import { pipePath } from "./transport/pipe-name";
-
-const SERVER_VERSION = "0.1.0";
+import { SERVER_VERSION } from "./transport/rpc";
 
 interface Options {
   command: "mcp" | "call" | "list" | "doctor" | "help";

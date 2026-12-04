@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.3
+
+### 修复
+
+- 版本号单源：`serverInfo.version`、`--version`、客户端 `clientInfo.version` 全部改为读取 `package.json`，不再有硬编码副本。此前 0.1.1 / 0.1.2 的扩展在 `doctor` 里仍自报 0.1.0。
+- 冒烟测试新增断言：`initialize` 返回的 `serverInfo.version` 必须等于清单版本，防止再次漂移。
+
 ## 0.1.2
 
 ### 新增

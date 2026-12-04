@@ -2,7 +2,10 @@ import type { ToolRegistry } from "../core/registry";
 import type { ToolContext, ToolGroup } from "../core/types";
 
 export const SERVER_NAME = "vscode-agent-bridge";
-export const SERVER_VERSION = "0.1.0";
+// Read from package.json so the advertised version can never drift from the
+// manifest again (0.1.1 shipped while serverInfo still said 0.1.0).
+const manifest = require("../../package.json") as { version: string };
+export const SERVER_VERSION: string = manifest.version;
 export const PROTOCOL_VERSION = "2025-06-18";
 
 export interface RpcHost {
