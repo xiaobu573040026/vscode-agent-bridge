@@ -1,0 +1,230 @@
+# VSCode Agent Bridge
+
+> 把 VS Code 的语言服务、诊断、diff 审阅和调试器，接到任意支持 MCP 的编码智能体上。
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![VS Code](https://img.shields.io/badge/VS%20Code-%5E1.90.0-007ACC.svg)](https://code.visualstudio.com/)
+[![MCP](https://img.shields.io/badge/MCP-2025--06--18-6f42c1.svg)](https://modelcontextprotocol.io)
+
+---
+
+## 这是什么
+
+VSCode Agent Bridge 是一个 VS Code 扩展。它把编辑器内部那些**智能体拿不到、却又最值钱的能力**暴露成一套 [Model Context Protocol](https://modelcontextprotocol.io) 工具：
+
+- 语言服务器已经算好的**诊断**（不用再跑一遍 tsc / eslint）
+- **符号解析**：定义、类型定义、实现、引用、悬停文档、签名
+- 带 **diff 预览 + 人工确认**的编辑
+- 编辑器里**可见**的集成终端执行，并回传输出与退出码
+- **调试器**控制：启动会话、下断点、停止
+
+智能体自己通常已经有读写文件和跑 shell 的能力。它缺的是**语义**和**人的视线**。这个扩展补的就是这两块。
+
+## 为什么不是又一个 MCP 包装器
+
+同类项目各有取舍，我们把它们的长处合并，并补上它们都缺的那一层：
+
+| 能力 | 本项目 | 常见同类实现 |
+| --- | --- | --- |
+| 传输 | 命名管道 **+** streamable HTTP 双通道 | 多数只有其中一种 |
+| 分组开关 | 组级 + **单工具级**双层开关 | 只有全局或环境变量 |
+| 控制界面 | 内置 Webview 控制台（状态/工具/安全/审计） | 通常只能改 settings.json |
+| 编辑审阅 | 打开真实 diff 并等待人点确认 | 直接落盘 |
+| 审计与统计 | 环形审计日志 + 每工具 p95 延迟 | 无 |
+| 路径安全 | 工作区边界校验，越界报错 | 常常不校验 |
+| 依赖 | **零运行时依赖** | 普遍依赖 MCP SDK |
+
+最后一行的意义：协议层是自写的 400 行 JSON-RPC 实现，不随第三方 SDK 的大版本漂移而失效。这是长期维护的代价与红利。
+
+## 快速开始
+
+### 1. 安装
+
+```bash
+code --install-extension vscode-agent-bridge-0.1.1.vsix --force
+```
+
+扩展在 VS Code 启动后自动激活（`onStartupFinished`），并按当前工作区创建一个命名管道通道。
+
+### 2. 打开控制台
+
+命令面板（`Ctrl+Shift+P`）执行 **`Agent Bridge: 打开控制面板`**。面板里有四块：状态、传输、安全、工具。
+
+### 3. 接到你的智能体
+
+**stdio（最常见）**——扩展内的 CLI 把命名管道桥成 stdio，任何 MCP 客户端都能接：
+
+```json
+{
+  "mcpServers": {
+    "vsab": {
+      "command": "node",
+      "args": [
+        "C:/Users/you/.vscode/extensions/vsab.vscode-agent-bridge-0.1.1/dist/cli.js",
+        "mcp",
+        "--workspace",
+        "C:/absolute/path/to/workspace"
+      ]
+    }
+  }
+}
+```
+
+发布到 npm 后也可以用 `npx -y vscode-agent-bridge mcp --workspace <dir>`。
+
+不接客户端也能直接调，用于排障和脚本：
+
+```bash
+node dist/cli.js doctor --workspace .                       # 通道、握手、工具数量
+node dist/cli.js list   --workspace .                       # 工具清单
+node dist/cli.js call get_diagnostics --json '{}' --workspace .
+node dist/cli.js call read_file_range --json '{"file":"src/index.ts","startLine":1,"endLine":20}' --workspace .
+```
+
+**streamable HTTP**——先在面板里打开 HTTP 传输，然后把 URL 填给客户端：
+
+```json
+{
+  "mcpServers": {
+    "vsab": { "type": "http", "url": "http://127.0.0.1:3921/mcp" }
+  }
+}
+```
+
+> 管道名由工作区路径决定：`\\.\pipe\vscode-agent-bridge-<md5(规范化路径) 前 8 位>`。
+> 路径先统一成小写正斜杠再取哈希，因此 `C:\Repo` 与 `c:/repo` 指向同一个通道——这是上游工具踩过的坑，我们在协议层就消掉了。
+
+## 已验证（真机）
+
+VS Code 1.149.0 / Windows 11 / Node 24，扩展装进真实编辑器后逐项调通，不是模拟：
+
+| 场景 | 实测结果 |
+|---|---|
+| `doctor` | 握手成功，`serverInfo` 返回，15 个工具可用（collaborate 组默认关闭） |
+| `read_file_range` | 读到真实工作区文件内容与总行数 |
+| `get_diagnostics` | 对 `src/extension.ts` 返回 `No diagnostics.` |
+| `get_symbol_info` | 定位到 `activate` 定义行，并追到 TypeScript 库里的类型定义 |
+| `workspace_outline` | `core/registry.ts` 返回 12 个节点（类/函数/变量，带层级） |
+| `search_symbols` | `ToolRegistry` → 类定义的文件:行:列 |
+| `apply_edit` | 落盘后 `od -c` 核对，磁盘字节真的变了；`savedFiles` 与磁盘一致 |
+| `execute_command` | 宿主回退执行，`exitCode=0`，`output="42"` |
+| `list_workspaces` | 返回真实 `fsPath` 与由它派生的通道名 |
+
+离线部分另有 18 项协议断言（`test/smoke.ts`）与 4 项 CLI 帧转换断言（`test/cli-test.mjs`），都用 `vscode` 替身跑，不依赖编辑器。
+
+## 已知限制
+
+- `propose_edit` 的设计就是要人点确认，自动化只覆盖了参数校验与超时分支，人在环里的那一下需要你亲手点。
+- 终端没有 shell integration 时（部分 shell / 配置），`execute_command` 回退为扩展宿主子进程：有输出、有退出码，但没有终端 UI。想"看得见地执行"就把 `terminal.integrated.shellIntegration.enabled` 打开。
+- Markdown 等非代码文件的 outline 依赖对应语言扩展提供 `documentSymbol`，内置 markdown 语言服务未给出符号时返回空并附 `note`。
+- 刚安装或刚重载窗口后，扩展宿主冷启动约 30–60 秒通道才可连；CLI 此时报 `connect ENOENT` 并打印三条 checklist，不是装错了。
+
+## 工具参考
+
+### sense —— 语义感知（只读）
+
+| 工具 | 说明 |
+| --- | --- |
+| `get_diagnostics` | 读取语言服务器已算好的诊断，可按文件/严重级过滤，`changedOnly` 只看 git 改动 |
+| `get_symbol_info` | 位置处的定义、类型定义、实现、引用、悬停文档、签名 |
+| `get_references` | 全工作区引用查找 |
+| `workspace_outline` | 单文件结构大纲（类比 VS Code 大纲视图） |
+| `search_symbols` | 全工作区符号搜索（类比 `Ctrl+T`） |
+| `list_workspaces` | 列出窗口与对应的通道地址，用于确认连对了窗口 |
+
+### edit —— 编辑
+
+| 工具 | 危险 | 说明 |
+| --- | --- | --- |
+| `propose_edit` | ⚠️ | 打开 diff 预览，等人点「应用修改」才落盘 |
+| `apply_edit` | ⚠️ | 直接落盘，受 `approvalMode` 约束 |
+| `rename_symbol` | ⚠️ | 走 LSP 重命名，跨文件改导入 |
+| `open_files` | | 在编辑器里打开文件并定位 |
+| `format_document` | | 用配置好的格式化器格式化 |
+| `read_file_range` | | 读编辑器视角的文件内容（含未保存缓冲） |
+
+### run —— 执行
+
+| 工具 | 危险 | 说明 |
+| --- | --- | --- |
+| `execute_command` | ⚠️ | 在集成终端里执行，人看得见，回传输出与退出码 |
+| `get_terminal_output` | | 读取捕获的输出（已去 ANSI） |
+| `list_terminals` | | 列出受管终端 |
+
+### collaborate —— 协同（默认关闭）
+
+| 工具 | 危险 | 说明 |
+| --- | --- | --- |
+| `debug_state` | | 调试会话状态与断点数 |
+| `debug_start` | ⚠️ | 按 launch 配置名 / 调试器类型 / 完整配置启动调试 |
+| `debug_stop` | | 停止调试 |
+| `set_breakpoints` | | 按行号下断点 |
+| `focus_editor` | | 把光标移到指定位置并居中显示 |
+| `preview_url` | | 在浏览器打开本地服务地址 |
+| `list_vscode_commands` | | 搜索命令 ID |
+| `execute_vscode_command` | ⚠️ | 执行命令 ID，受白名单限制且每次都要人确认 |
+| `show_message` | | 在通知区显示一条消息 |
+
+## 安全模型
+
+四道闸，默认全部收紧：
+
+1. **工作区边界**：`vsab.security.workspaceOnly`（默认 `true`）——相对路径按工作区解析，绝对路径越界直接报错 `path escapes the workspace`。
+2. **审批模式**：`vsab.security.approvalMode` = `always` / `destructive-only`（默认）/ `never`。危险工具会弹窗征求同意。
+3. **命令白名单**：`vsab.security.commandAllowlist`，支持 `workbench.action.*` 这类通配。`execute_vscode_command` 不在名单里一律拒绝。
+4. **审计**：每次调用记录时间、客户端、工具、耗时、成败，环形保留 `vsab.audit.maxEntries` 条（默认 500），面板里可查可清。
+
+传输侧：HTTP 只绑 `127.0.0.1`，可选 Bearer token；命名管道本身就是本机 ACL 保护。
+
+## 控制面板
+
+面板不是摆设，它承载四件事：
+
+- **状态**：版本、VS Code 版本、进程号、运行时长、调用总数与失败数、工作区路径
+- **传输**：管道与 HTTP 的开关、实际地址、当前连接数、端口
+- **安全**：审批模式、工作区限制、token 是否已设置、白名单
+- **工具**：四组开关 + 每个工具的独立开关 + 实时统计（调用数、失败数、平均与 p95 延迟）
+
+底部是审计流水，5 秒自动刷新。改任何开关都会立即写入配置并重启传输层。
+
+## 架构
+
+```
+src/
+  core/          # 工具契约、JSON Schema 校验、注册表、审计存储
+  services/      # VS Code API 适配层：诊断/符号/编辑/终端/调试/命令/导航
+  tools/         # 工具定义，按 sense/edit/run/collaborate 四组聚合
+  transport/     # 自写 MCP JSON-RPC 分发 + 命名管道 + streamable HTTP
+  ui/            # Webview 控制面板
+  extension.ts   # 激活、命令、状态栏、配置监听
+```
+
+数据流：`客户端 → 传输层(NDJSON/HTTP) → rpc.handleMessage → ToolRegistry.call → 服务层 → VS Code API`。
+注册表在调用前依次校验：工具存在 → 未被单独关闭 → 所属组开启 → 参数符合 schema。
+
+## 开发
+
+```bash
+npm install
+npm run typecheck   # tsc --noEmit
+npm run build       # esbuild → dist/extension.js
+npm run package     # 打 vsix
+```
+
+按 `F5` 启动扩展开发宿主，然后 `Agent Bridge: 打开控制面板`。
+
+调试协议时把日志通道打开：命令面板执行 **`Agent Bridge: 显示日志`**。
+
+## 路线图
+
+- [ ] stdio 桥接 CLI（`vsab mcp`）随扩展一起发布到 npm
+- [ ] 一次性调用 CLI（`vsab call <tool> --json`），方便脚本与 CI
+- [ ] 代码操作（code action）与快速修复
+- [ ] 测试运行器集成（Test Explorer 结果回传）
+- [ ] 多工作区同时连接
+
+## 许可
+
+MIT。见 [LICENSE](LICENSE)。
+
+本项目在架构思想上受益于若干公开的 VS Code MCP 实现；代码为独立实现，未复制任何上游源文件。

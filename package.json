@@ -1,0 +1,76 @@
+{
+  "name": "vscode-agent-bridge",
+  "displayName": "VSCode Agent Bridge",
+  "description": "Turn VS Code into a semantic backend for AI agents: LSP diagnostics, symbol navigation, workspace rename, terminal, debugging and human-in-the-loop diff review over stdio / HTTP / named pipe.",
+  "version": "0.1.1",
+  "publisher": "vsab",
+  "repository": { "type": "git", "url": "https://github.com/xiaobu573040026/vscode-agent-bridge.git" },
+  "homepage": "https://github.com/xiaobu573040026/vscode-agent-bridge#readme",
+  "bugs": { "url": "https://github.com/xiaobu573040026/vscode-agent-bridge/issues" },
+  "categories": ["AI", "Programming Languages", "Other"],
+  "keywords": ["mcp", "model context protocol", "agent", "copilot", "cursor", "claude", "llm", "vscode", "ai", "lsp"],
+  "license": "MIT",
+  "engines": { "vscode": "^1.90.0" },
+  "activationEvents": ["onStartupFinished"],
+  "main": "./dist/extension.js",
+  "bin": { "vscode-agent-bridge": "./dist/cli.js" },
+  "contributes": {
+    "commands": [
+      { "command": "vsab.openPanel", "title": "Agent Bridge: 打开控制面板", "category": "Agent Bridge" },
+      { "command": "vsab.startServer", "title": "Agent Bridge: 启动服务", "category": "Agent Bridge" },
+      { "command": "vsab.stopServer", "title": "Agent Bridge: 停止服务", "category": "Agent Bridge" },
+      { "command": "vsab.copyConfig", "title": "Agent Bridge: 复制客户端配置", "category": "Agent Bridge" },
+      { "command": "vsab.showLog", "title": "Agent Bridge: 查看日志", "category": "Agent Bridge" }
+    ],
+    "configuration": {
+      "title": "VSCode Agent Bridge",
+      "properties": {
+        "vsab.enabled": { "type": "boolean", "default": true, "description": "启用桥接服务" },
+        "vsab.transport.pipe": { "type": "boolean", "default": true, "description": "启用命名管道（本机 CLI）" },
+        "vsab.transport.http": { "type": "boolean", "default": false, "description": "启用 MCP streamable HTTP" },
+        "vsab.http.port": { "type": "number", "default": 3921, "description": "HTTP 端口，仅绑定 127.0.0.1" },
+        "vsab.http.token": { "type": "string", "default": "", "description": "可选 Bearer token（空表示不校验）" },
+        "vsab.tools.sense": { "type": "boolean", "default": true, "description": "感知组：诊断/符号/引用/大纲" },
+        "vsab.tools.edit": { "type": "boolean", "default": true, "description": "编辑组：diff 审阅/WorkspaceEdit/改名" },
+        "vsab.tools.run": { "type": "boolean", "default": true, "description": "运行组：终端/任务" },
+        "vsab.tools.collaborate": { "type": "boolean", "default": false, "description": "协同组：调试/预览/VSCode 命令" },
+        "vsab.disabledTools": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "逐项关闭的工具名（面板里的单个开关）"
+        },
+        "vsab.security.approvalMode": {
+          "type": "string",
+          "enum": ["always", "destructive-only", "never"],
+          "default": "destructive-only",
+          "description": "危险操作的确认策略"
+        },
+        "vsab.security.workspaceOnly": { "type": "boolean", "default": true, "description": "文件参数限制在工作区内" },
+        "vsab.security.commandAllowlist": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": ["workbench.action.files.save", "editor.action.formatDocument"],
+          "description": "execute_vscode_command 允许的命令"
+        },
+        "vsab.audit.maxEntries": { "type": "number", "default": 500, "description": "审计日志保留条数" }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "build:test": "esbuild test/smoke.ts --bundle --platform=node --format=cjs --alias:vscode=./test/vscode-mock.ts --outfile=dist-test/smoke.cjs",
+    "test": "npm run build && npm run build:test && node dist-test/smoke.cjs",
+    "test:cli": "node test/cli-test.mjs",
+    "package": "npm run build && npx @vscode/vsce package --no-dependencies",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.90.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.6.0"
+  }
+}
