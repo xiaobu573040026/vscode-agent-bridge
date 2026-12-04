@@ -9,7 +9,7 @@ import { pipePath } from "../src/transport/pipe-name";
 import type { ToolContext, ToolGroup } from "../src/core/types";
 import * as mock from "vscode";
 
-const ROOT = "C:/mock-workspace";
+const ROOT = process.platform === "win32" ? "C:/mock-workspace" : "/mock-workspace";
 (mock as unknown as { __writeMockFile(p: string, t: string): void }).__writeMockFile(ROOT + "/a.ts", "line1\nline2\nconst mockSymbol = 1;\nline4\nconst bad: number = \"x\";\n");
 
 const groups: Set<ToolGroup> = new Set(["sense", "edit", "run", "collaborate"]);
@@ -146,7 +146,10 @@ async function main(): Promise<void> {
   const ws = (await client.request("tools/call", { name: "list_workspaces", arguments: {} })) as {
     result?: { content?: Array<{ text?: string }> };
   };
-  check("list_workspaces reports channel", (ws.result?.content?.[0]?.text ?? "").includes("vscode-agent-bridge-"), (ws.result?.content?.[0]?.text ?? "").slice(0, 200));
+  // The channel prefix is platform-specific (named pipe on Windows, unix socket elsewhere),
+  // so assert the shape rather than a Windows-only string.
+  const wsText = ws.result?.content?.[0]?.text ?? "";
+  check("list_workspaces reports channel", wsText.includes("channel") && wsText.includes(ROOT), wsText.slice(0, 200));
 
   const unknown = (await client.request("tools/call", { name: "nope", arguments: {} })) as {
     result?: { isError?: boolean; content?: Array<{ text?: string }> };

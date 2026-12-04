@@ -70,7 +70,9 @@ const CONFIG: Record<string, unknown> = {
   "tools.collaborate": true,
 };
 
-const ROOT = "C:/mock-workspace";
+// Must be an absolute path on the host platform: the services resolve relative
+// inputs with path.resolve(), and a Windows-style "C:/..." root is relative on POSIX.
+const ROOT = process.platform === "win32" ? "C:/mock-workspace" : "/mock-workspace";
 
 const folder = { name: "mock-workspace", index: 0, uri: new Uri(ROOT) };
 
