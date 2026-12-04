@@ -170,7 +170,7 @@ async function main(): Promise<void> {
   check("store recorded calls", Object.keys(stats).length >= 5 && store.totalCalls() >= 6, JSON.stringify(stats).slice(0, 200));
 
   const pipeName = pipePath(ROOT);
-  check("pipe path is stable for same workspace", pipeName === pipePath("C:/mock-workspace/"), pipeName);
+  check("pipe path is stable for same workspace", pipeName === pipePath(ROOT + "/"), pipeName);
   check("pipe path ignores case and separators", pipePath("c:\\mock-workspace") === pipePath("C:/MOCK-WORKSPACE"), pipePath("c:\\mock-workspace"));
 
   client.close();
