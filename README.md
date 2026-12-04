@@ -96,6 +96,27 @@ node dist/cli.js call read_file_range --json '{"file":"src/index.ts","startLine"
 > 管道名由工作区路径决定：`\\.\pipe\vscode-agent-bridge-<md5(规范化路径) 前 8 位>`。
 > 路径先统一成小写正斜杠再取哈希，因此 `C:\Repo` 与 `c:/repo` 指向同一个通道——这是上游工具踩过的坑，我们在协议层就消掉了。
 
+**DSH（DeepSeekRuntime）**——DSH 自带官方 MCP 客户端桥（`@deepseek-ai/dsh-mcp-client`），任何 stdio MCP 服务器都能挂成一条 bridge row。在 `~/.dsh/profiles/<profile>/cordis.patch.yml` 里加一段，与 `- id: windows-mcp-bridge` 同级：
+
+```yaml
+- id: vsab-bridge
+  disabled: false
+  config:
+    serverName: vscode
+    transport: stdio
+    command: node
+    args:
+      - C:/Users/you/.vscode/extensions/vsab.vscode-agent-bridge-0.1.3/dist/cli.js
+      - mcp
+      - --workspace
+      - C:/absolute/path/to/workspace
+    toolCallTimeoutMs: 120000
+    failOnStartupError: false
+    reconnect: { enabled: true, initialDelayMs: 500, maxDelayMs: 30000, maxAttempts: 10 }
+```
+
+`serverName` 就是工具前缀，挂上之后智能体看到的是 `mcp__vscode__get_diagnostics`、`mcp__vscode__apply_edit` 这一组。改完重启 DSH：bridge 在宿主启动时拉起 CLI，CLI 再去连本窗口的命名管道——**VS Code 窗口必须开着**，否则连接会 ENOENT（这也是为什么 `failOnStartupError` 建议保持 `false`：VS Code 没启动不该拖垮智能体自身）。
+
 ## 已验证（真机）
 
 VS Code 1.149.0 / Windows 11 / Node 24，扩展装进真实编辑器后逐项调通，不是模拟：
