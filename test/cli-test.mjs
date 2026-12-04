@@ -1,5 +1,5 @@
 import * as net from "net";
-import { spawn } from "child_process";
+import { spawn, spawnSync } from "child_process";
 import { createRequire } from "module";
 
 const require = createRequire(import.meta.url);
@@ -91,5 +91,21 @@ check("cli tolerates bare NDJSON on stdin", replies.length === 4 && replies[3].i
 
 child.kill();
 server.close();
+
+// config must print a paste-ready entry for THIS install (no hand-written paths).
+const asYaml = spawnSync(process.execPath, [cliPath, "config", "--workspace", WORKSPACE], { encoding: "utf8" });
+check(
+  "config emits a DSH bridge row",
+  asYaml.status === 0 && /- id: vsab-bridge/.test(asYaml.stdout) && /serverName: vscode/.test(asYaml.stdout) && asYaml.stdout.includes("- --workspace"),
+  asYaml.stdout.slice(0, 120) + " | " + asYaml.stderr.slice(0, 120),
+);
+const asJson = spawnSync(process.execPath, [cliPath, "config", "--format", "json", "--server-name", "vsabtest", "--workspace", WORKSPACE], { encoding: "utf8" });
+let parsed = null;
+try { parsed = JSON.parse(asJson.stdout); } catch { /* checked below */ }
+check(
+  "config --format json is valid and honours --server-name",
+  !!(parsed && parsed.mcpServers && parsed.mcpServers.vsabtest && parsed.mcpServers.vsabtest.args.includes("mcp")),
+  asJson.stdout.slice(0, 120),
+);
 console.log(failures === 0 ? "\nCLI CHECKS PASSED" : "\n" + failures + " CLI CHECK(S) FAILED");
 process.exit(failures === 0 ? 0 : 1);

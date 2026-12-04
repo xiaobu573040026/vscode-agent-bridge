@@ -14,14 +14,18 @@ import { pipePath } from "./transport/pipe-name";
 import { SERVER_VERSION } from "./transport/rpc";
 
 interface Options {
-  command: "mcp" | "call" | "list" | "doctor" | "help";
+  command: "mcp" | "call" | "list" | "doctor" | "config" | "help";
   workspace: string;
   tool?: string;
   args: Record<string, unknown>;
+  /** config 子命令输出格式，默认 yaml（DSH 的 bridge row）。 */
+  format: "yaml" | "json";
+  /** MCP server 名，决定工具前缀（默认 vscode → mcp__vscode__*）。 */
+  serverName: string;
 }
 
 function parseArgs(argv: string[]): Options {
-  const opts: Options = { command: "help", workspace: process.cwd(), args: {} };
+  const opts: Options = { command: "help", workspace: process.cwd(), args: {}, format: "yaml", serverName: "vscode" };
   const rest: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -35,6 +39,15 @@ function parseArgs(argv: string[]): Options {
         console.error("invalid --json payload: " + (err as Error).message);
         process.exit(2);
       }
+    } else if (a === "--format" || a === "-f") {
+      const value = argv[++i] ?? "yaml";
+      if (value !== "yaml" && value !== "json") {
+        console.error("invalid --format: " + value + " (expected yaml or json)");
+        process.exit(2);
+      }
+      opts.format = value;
+    } else if (a === "--server-name") {
+      opts.serverName = argv[++i] ?? opts.serverName;
     } else if (a === "--version" || a === "-v") {
       console.log(SERVER_VERSION);
       process.exit(0);
@@ -46,7 +59,7 @@ function parseArgs(argv: string[]): Options {
     }
   }
   const cmd = rest[0];
-  if (cmd === "mcp" || cmd === "call" || cmd === "list" || cmd === "doctor") opts.command = cmd;
+  if (cmd === "mcp" || cmd === "call" || cmd === "list" || cmd === "doctor" || cmd === "config") opts.command = cmd;
   if (cmd === "call") {
     opts.tool = rest[1];
     if (!opts.tool) {
@@ -66,6 +79,9 @@ function help(): void {
     "  vscode-agent-bridge call   <tool> [--json <args>] [--workspace <dir>]",
     "  vscode-agent-bridge list   [--workspace <dir>]",
     "  vscode-agent-bridge doctor [--workspace <dir>]",
+    "  vscode-agent-bridge config [--format yaml|json] [--server-name <name>] [--workspace <dir>]",
+    "                                                            print a ready-to-paste client entry",
+    "                                                            (yaml = DSH profile bridge row, json = mcpServers)",
     "",
     "The workspace defaults to the current directory. It must match the folder that is open in VS Code,",
     "because the channel name is derived from the folder path.",
@@ -182,12 +198,55 @@ async function rpcOnce(opts: Options, method: string, params: Record<string, unk
   return result;
 }
 
+/** Quote a YAML scalar only when it needs quoting (Windows paths carry a colon). */
+function yamlScalar(value: string): string {
+  return /^[A-Za-z0-9_./-]+$/.test(value) ? value : "'" + value.replace(/'/g, "''") + "'";
+}
+
+/**
+ * Print a ready-to-paste client entry for THIS install and workspace, so nobody
+ * has to hand-copy the extension path or guess the workspace argument.
+ * stdout carries only the config (safe to redirect); hints go to stderr.
+ */
+function printConfig(opts: Options): void {
+  const cliPath = path.resolve(__filename);
+  const workspace = path.resolve(opts.workspace);
+  const args = [cliPath, "mcp", "--workspace", workspace];
+  if (opts.format === "json") {
+    console.log(JSON.stringify({ mcpServers: { [opts.serverName]: { command: process.execPath, args } } }, null, 2));
+  } else {
+    console.log([
+      "- id: vsab-bridge",
+      // The row MUST name the in-box MCP client plugin; without it the loader has
+      // no plugin to mount and the row is silently ignored.
+      "  name: \"@deepseek-ai/dsh-mcp-client\"",
+      "  disabled: false",
+      "  config:",
+      "    serverName: " + yamlScalar(opts.serverName),
+      "    transport: stdio",
+      "    command: " + yamlScalar(process.execPath),
+      "    args:",
+      ...args.map((a) => "      - " + yamlScalar(a)),
+      "    toolCallTimeoutMs: 120000",
+      "    failOnStartupError: false",
+      "    reconnect: { enabled: true, initialDelayMs: 500, maxDelayMs: 30000, maxAttempts: 10 }",
+    ].join("\n"));
+  }
+  console.error("[vsab] channel " + pipePath(workspace));
+  console.error("[vsab] tools will show up as mcp__" + opts.serverName + "__<ToolName>; the VS Code window must stay open on this folder.");
+}
+
 async function main(): Promise<void> {
   const opts = parseArgs(process.argv.slice(2));
   if (opts.command === "help") return help();
 
   if (opts.command === "mcp") {
     await runMcp(opts);
+    return;
+  }
+
+  if (opts.command === "config") {
+    printConfig(opts);
     return;
   }
 

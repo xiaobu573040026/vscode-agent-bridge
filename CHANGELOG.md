@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.4
+
+### 新增
+
+- `config` 子命令：直接打印本机可用的客户端配置，自动填好扩展路径、node 路径与工作区。默认输出 DSH 的 bridge row（yaml），`--format json` 输出通用 `mcpServers`；`--server-name` 控制工具前缀。
+- CLI 测试覆盖 `config` 的两种格式与 `--server-name`。
+
 ## 0.1.3
 
 ### 修复

@@ -41,7 +41,7 @@ VSCode Agent Bridge 是一个 VS Code 扩展。它把编辑器内部那些**智�
 ### 1. 安装
 
 ```bash
-code --install-extension vscode-agent-bridge-0.1.3.vsix --force
+code --install-extension vscode-agent-bridge-0.1.4.vsix --force
 ```
 
 扩展在 VS Code 启动后自动激活（`onStartupFinished`），并按当前工作区创建一个命名管道通道。
@@ -52,6 +52,15 @@ code --install-extension vscode-agent-bridge-0.1.3.vsix --force
 
 ### 3. 接到你的智能体
 
+先让 CLI 把配置打出来——它会自动填好本机扩展路径、node 路径和工作区，不需要手抄：
+
+```bash
+node "<扩展目录>/dist/cli.js" config --workspace "<VS Code 里打开的文件夹>"     # DSH bridge row（yaml）
+node "<扩展目录>/dist/cli.js" config --format json --workspace .               # mcpServers（通用客户端）
+```
+
+`--server-name`（默认 `vscode`）决定工具前缀，挂上后是 `mcp__vscode__get_diagnostics` 这一组。
+
 **stdio（最常见）**——扩展内的 CLI 把命名管道桥成 stdio，任何 MCP 客户端都能接：
 
 ```json
@@ -60,7 +69,7 @@ code --install-extension vscode-agent-bridge-0.1.3.vsix --force
     "vsab": {
       "command": "node",
       "args": [
-        "C:/Users/you/.vscode/extensions/vsab.vscode-agent-bridge-0.1.3/dist/cli.js",
+        "C:/Users/you/.vscode/extensions/vsab.vscode-agent-bridge-0.1.4/dist/cli.js",
         "mcp",
         "--workspace",
         "C:/absolute/path/to/workspace"
@@ -96,17 +105,18 @@ node dist/cli.js call read_file_range --json '{"file":"src/index.ts","startLine"
 > 管道名由工作区路径决定：`\\.\pipe\vscode-agent-bridge-<md5(规范化路径) 前 8 位>`。
 > 路径先统一成小写正斜杠再取哈希，因此 `C:\Repo` 与 `c:/repo` 指向同一个通道——这是上游工具踩过的坑，我们在协议层就消掉了。
 
-**DSH（DeepSeekRuntime）**——DSH 自带官方 MCP 客户端桥（`@deepseek-ai/dsh-mcp-client`），任何 stdio MCP 服务器都能挂成一条 bridge row。在 `~/.dsh/profiles/<profile>/cordis.patch.yml` 里加一段，与 `- id: windows-mcp-bridge` 同级：
+**DSH（DeepSeekRuntime）**——DSH 自带官方 MCP 客户端桥（`@deepseek-ai/dsh-mcp-client`），任何 stdio MCP 服务器都能挂成一条 bridge row。`config` 的默认 yaml 输出就是这段，把它贴进 `~/.dsh/profiles/<profile>/cordis.patch.yml`，与 `- id: windows-mcp-bridge` 同级：
 
 ```yaml
 - id: vsab-bridge
+  name: "@deepseek-ai/dsh-mcp-client"      # 缺这行 loader 不会挂载，row 被静默忽略
   disabled: false
   config:
     serverName: vscode
     transport: stdio
     command: node
     args:
-      - C:/Users/you/.vscode/extensions/vsab.vscode-agent-bridge-0.1.3/dist/cli.js
+      - C:/Users/you/.vscode/extensions/vsab.vscode-agent-bridge-0.1.4/dist/cli.js
       - mcp
       - --workspace
       - C:/absolute/path/to/workspace
