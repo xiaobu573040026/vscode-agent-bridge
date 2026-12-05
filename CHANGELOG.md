@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1.8
+
+修的是「磁盘与编辑器缓冲不一致」这条真实的数据丢失路径：别的工具（或你手写脚本）在编辑器外改了文件，VS Code 仍然拿着旧缓冲、还报 `isDirty: false`，于是智能体基于旧文本生成补丁，落盘时把别人的改动静默覆盖。
+
+### 新增
+
+- `revert_file` 工具：让编辑器丢弃内存缓冲、重新读盘。文件没在编辑器里打开时直接说明「读到的就是磁盘内容」；缓冲有未保存改动时默认拒绝，`force: true` 才丢弃。
+- `read_file_range` 返回 `diskChanged` 字段：文件在编辑器外被改过、而缓冲仍是旧的，就置 `true`，并在 `note` 里指向 `revert_file`。判定依据是磁盘 `mtime`/`size` 变化后再比对磁盘字节与缓冲文本，正常读取只多一次 `stat`。
+
+### 改进
+
+- `apply_edit` / `propose_edit` 的漂移拒绝文案改为中文，并明确要求重新读取再生成修改（原来是一句英文 `files changed since the patch was built`，智能体容易原地重试）。
+
+### 构建与测试
+
+- 测试替身补 `workspace.fs.stat/readFile/writeFile`、`__freezeMockDoc`（冻结缓冲以模拟外部写盘）与 `workbench.action.files.revert`。
+- 新增 4 项断言：首次读取不误报、外部写入后标记 `diskChanged`、`revert_file` 报告重载、重载后内容与磁盘一致。`npm run test` 45 项、`npm run test:cli` 11 项全过，`npx tsc --noEmit` 0 错。
+
 ## 0.1.7
 
 只改文案、不改行为的版本：把面向人的界面与说明全部中文化，让中文用户在编辑器、命令面板、MCP 客户端与仓库页上看到一致的表述。

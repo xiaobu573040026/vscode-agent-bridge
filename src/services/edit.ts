@@ -116,6 +116,61 @@ export async function diskDrift(prepared: PreparedEdit[]): Promise<string[]> {
   return drift;
 }
 
+/** Per-file disk identity seen at the last read, so an external write is visible next time. */
+const diskStamps = new Map<string, { mtime: number; size: number }>();
+
+/**
+ * True when the file on disk changed since the previous read and the open buffer
+ * no longer matches it. VS Code keeps the old buffer after an external write and
+ * still reports isDirty=false, so a caller that trusts the buffer patches text
+ * that no longer exists and silently discards the external change.
+ */
+export async function diskChangedOutside(uri: vscode.Uri, doc: vscode.TextDocument): Promise<boolean> {
+  const key = uri.fsPath;
+  let stat: vscode.FileStat;
+  try {
+    stat = await vscode.workspace.fs.stat(uri);
+  } catch {
+    return false;
+  }
+  const now = { mtime: stat.mtime, size: stat.size };
+  const prev = diskStamps.get(key);
+  diskStamps.set(key, now);
+  if (!prev || (prev.mtime === now.mtime && prev.size === now.size)) return false;
+  if (doc.isDirty) return false;
+  try {
+    const bytes = await vscode.workspace.fs.readFile(uri);
+    return Buffer.from(bytes).toString("utf8") !== doc.getText();
+  } catch {
+    return true;
+  }
+}
+
+export interface RevertResult {
+  reverted: boolean;
+  file: string;
+  dirtyBefore: boolean;
+  dirtyAfter?: boolean;
+  reason?: string;
+}
+
+/** Drop the editor buffer and reload from disk. */
+export async function revertFile(file: string, force = false): Promise<RevertResult> {
+  const uri = resolveFileUri(file);
+  const label = relPath(uri);
+  const doc = vscode.workspace.textDocuments.find((d) => d.uri.fsPath === uri.fsPath);
+  if (!doc) {
+    return { reverted: false, file: label, dirtyBefore: false, reason: "文件没在编辑器里打开，read_file_range 读到的就是磁盘内容，无需重载" };
+  }
+  const dirtyBefore = doc.isDirty;
+  if (dirtyBefore && !force) {
+    return { reverted: false, file: label, dirtyBefore, reason: "编辑器里还有未保存的改动，重载会丢弃它们；确认丢弃后传 force: true" };
+  }
+  await vscode.window.showTextDocument(doc, { preview: true });
+  await vscode.commands.executeCommand("workbench.action.files.revert");
+  return { reverted: true, file: label, dirtyBefore, dirtyAfter: doc.isDirty };
+}
+
 /** Build a WorkspaceEdit that replaces whole files with the prepared content. */
 export function buildWorkspaceEdit(prepared: PreparedEdit[]): vscode.WorkspaceEdit {
   const edit = new vscode.WorkspaceEdit();

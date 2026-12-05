@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { buildWorkspaceEdit, diskDrift, formatDocument, prepareEdits, reviewEdit, staleEdits } from "../services/edit";
+import { buildWorkspaceEdit, diskChangedOutside, diskDrift, formatDocument, prepareEdits, revertFile, reviewEdit, staleEdits } from "../services/edit";
 import type { PreparedEdit } from "../services/edit";
 import { openFiles } from "../services/nav";
 import { renameSymbol } from "../services/symbols";
@@ -82,7 +82,7 @@ export const editTools: ToolDefinition[] = [
       const stale = [...staleEdits(prepared), ...(await diskDrift(prepared))];
       if (stale.length) {
         ctx.log("propose_edit aborted, edited during review: " + stale.join(", "));
-        return { applied: false, reason: "documents changed while the diff was open; re-run propose_edit", files: stale };
+        return { applied: false, reason: "diff 打开期间文件又被改过，本次修改未应用。请重新读取后再试。", files: stale };
       }
       if (ctx.signal?.aborted) return { applied: false, reason: "cancelled before the diff was applied" };
       const ok = await vscode.workspace.applyEdit(buildWorkspaceEdit(prepared));
@@ -131,7 +131,7 @@ export const editTools: ToolDefinition[] = [
       const prepared = await prepareEdits(args.edits as never);
       if (!prepared.length) return { applied: false, message: "no effective change" };
       const stale = [...staleEdits(prepared), ...(await diskDrift(prepared))];
-      if (stale.length) return { applied: false, reason: "files changed since the patch was built; re-run apply_edit", files: stale };
+      if (stale.length) return { applied: false, reason: "补丁构建后文件又被改过（磁盘或编辑器内），本次未写入。请重新读取后再试。", files: stale };
       if (ctx.signal?.aborted) return { applied: false, reason: "cancelled before the patch was written" };
       const ok = await vscode.workspace.applyEdit(buildWorkspaceEdit(prepared));
       const save = ok && args.save !== false ? await savePrepared(prepared) : { savedFiles: [] as string[], saveErrors: [] as string[] };
@@ -146,6 +146,25 @@ export const editTools: ToolDefinition[] = [
         saveErrors,
       };
     },
+  },
+  {
+    name: "revert_file",
+    group: "edit",
+    title: "丢弃缓冲并重载磁盘",
+    description:
+      "让编辑器丢掉内存缓冲、重新读磁盘。别的工具在编辑器外改了文件时，编辑器不会自动重载，" +
+      "此时 read_file_range 返回的是旧内容；先调用它再读，才能拿到真实文件。编辑器里有未保存改动时默认拒绝（传 force: true 才丢弃）。",
+    dangerous: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        file: { type: "string" },
+        force: { type: "boolean", default: false, description: "为 true 时丢弃未保存的缓冲改动。" },
+      },
+      required: ["file"],
+      additionalProperties: false,
+    },
+    handler: async (args) => revertFile(args.file as string, args.force === true),
   },
   {
     name: "rename_symbol",
@@ -228,6 +247,7 @@ export const editTools: ToolDefinition[] = [
     handler: async (args) => {
       const uri = resolveFileUri(args.file as string);
       const doc = await vscode.workspace.openTextDocument(uri);
+      const diskChanged = await diskChangedOutside(uri, doc);
       const start = Math.max(1, (args.startLine as number) ?? 1);
       const end = Math.min(doc.lineCount, (args.endLine as number) ?? start + 199);
       const lines: string[] = [];
@@ -249,15 +269,19 @@ export const editTools: ToolDefinition[] = [
         lines.push(doc.lineAt(start - 1).text.slice(0, MAX_READ_BYTES));
         last = start;
       }
+      const notes: string[] = [];
+      if (truncated) notes.push("stopped at " + MAX_READ_BYTES + " bytes; request a smaller range to read the rest");
+      if (diskChanged) {
+        notes.push("文件已在编辑器外被修改：本次返回的是编辑器里的旧缓冲（dirty=false 不代表与磁盘一致）。要基于磁盘新内容工作，先调用 revert_file。");
+      }
       return {
         file: relPath(uri),
         dirty: doc.isDirty,
+        diskChanged,
         totalLines: doc.lineCount,
         range: start + "-" + last,
         truncated,
-        ...(truncated
-          ? { note: "stopped at " + MAX_READ_BYTES + " bytes; request a smaller range to read the rest" }
-          : {}),
+        ...(notes.length ? { note: notes.join(" ") } : {}),
         content: lines.join("\n"),
       };
     },

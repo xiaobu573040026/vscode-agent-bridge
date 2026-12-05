@@ -117,7 +117,7 @@ async function main(): Promise<void> {
   const list = (await client.request("tools/list")) as { result?: { tools?: Array<{ name: string; inputSchema: { type?: string } }> } };
   const tools = list.result?.tools ?? [];
   const names = tools.map((t) => t.name);
-  check("tools/list returns every registered tool", tools.length === allTools.length && allTools.length === 24, "got " + tools.length + " expected " + allTools.length);
+  check("tools/list returns every registered tool", tools.length === allTools.length && allTools.length === 25, "got " + tools.length + " expected " + allTools.length);
   check("all tools expose object inputSchema", tools.every((t) => t.inputSchema.type === "object"));
   check("expected tool names present", ["get_diagnostics", "get_symbol_info", "propose_edit", "execute_command", "debug_start"].every((n) => names.includes(n)), names.join(","));
 
@@ -456,6 +456,43 @@ async function main(): Promise<void> {
     /* reported below */
   }
   check("read_file_range caps one response at 1MB", cappedParsed.truncated === true, JSON.stringify(cappedParsed).slice(0, 160));
+  // A file written outside the editor keeps the stale buffer and still reports
+  // isDirty=false. read_file_range must say the buffer is old, and revert_file must
+  // be able to reload it, or an agent patches text that no longer exists on disk.
+  const mockApi = mock as unknown as {
+    __writeMockFile(p: string, t: string): void;
+    __freezeMockDoc(p: string, t: string): void;
+  };
+  mockApi.__writeMockFile(ROOT + "/drift.txt", "alpha\nkeep\n");
+  const baseline = (await client.request("tools/call", { name: "read_file_range", arguments: { file: "drift.txt" } })) as {
+    result?: { content?: Array<{ text?: string }> };
+  };
+  let baselineJson: { diskChanged?: boolean } = {};
+  try { baselineJson = JSON.parse(baseline.result?.content?.[0]?.text ?? "{}") as { diskChanged?: boolean }; } catch { /* reported below */ }
+  check("first read of an untouched file is not flagged as stale", baselineJson.diskChanged === false, JSON.stringify(baselineJson).slice(0, 200));
+
+  mockApi.__freezeMockDoc(ROOT + "/drift.txt", "alpha\nkeep\n");
+  mockApi.__writeMockFile(ROOT + "/drift.txt", "beta\nkeep\n");
+  const staleRead = (await client.request("tools/call", { name: "read_file_range", arguments: { file: "drift.txt" } })) as {
+    result?: { content?: Array<{ text?: string }> };
+  };
+  let staleJson: { diskChanged?: boolean; note?: string } = {};
+  try { staleJson = JSON.parse(staleRead.result?.content?.[0]?.text ?? "{}") as { diskChanged?: boolean; note?: string }; } catch { /* reported below */ }
+  check(
+    "read_file_range flags an edit made outside the editor",
+    staleJson.diskChanged === true && (staleJson.note ?? "").includes("revert_file"),
+    JSON.stringify(staleJson).slice(0, 240),
+  );
+
+  const reverted = (await client.request("tools/call", { name: "revert_file", arguments: { file: "drift.txt" } })) as {
+    result?: { content?: Array<{ text?: string }> };
+  };
+  check("revert_file reports a reload", (reverted.result?.content?.[0]?.text ?? "").includes("\"reverted\": true"), (reverted.result?.content?.[0]?.text ?? "").slice(0, 200));
+  const afterRevert = (await client.request("tools/call", { name: "read_file_range", arguments: { file: "drift.txt" } })) as {
+    result?: { content?: Array<{ text?: string }> };
+  };
+  const afterText = afterRevert.result?.content?.[0]?.text ?? "";
+  check("after revert the buffer matches the disk", afterText.includes("beta"), afterText.slice(0, 200));
 
   client.close();
   await server.stop();

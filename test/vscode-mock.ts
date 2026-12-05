@@ -95,8 +95,22 @@ function makeDoc(uri: Uri, text: string) {
 }
 
 const DISK: Record<string, string> = {};
+const META: Record<string, { mtime: number; size: number }> = {};
+const FROZEN: Record<string, string> = {};
+let mockClock = 1;
 
-export function __writeMockFile(path: string, text: string) { DISK[path.replace(/\\/g, "/").toLowerCase()] = text; }
+const keyOf = (p: string) => p.replace(/\\/g, "/").toLowerCase();
+
+export function __writeMockFile(path: string, text: string) {
+  const key = keyOf(path);
+  DISK[key] = text;
+  META[key] = { mtime: ++mockClock, size: Buffer.byteLength(text, "utf8") };
+}
+
+/** Pin the buffer text VS Code keeps after an external write, so staleness is testable. */
+export function __freezeMockDoc(path: string, text: string) {
+  FROZEN[keyOf(path)] = text;
+}
 
 export const workspace = {
   workspaceFolders,
@@ -110,10 +124,31 @@ export const workspace = {
       return makeDoc(new Uri("untitled:Untitled-1"), String((uriOrOptions as Record<string, unknown>).content ?? ""));
     }
     const u = uriOrOptions as Uri;
-    const diskKey = u.fsPath.replace(/\\/g, "/").toLowerCase();
-    return makeDoc(u, DISK[diskKey] ?? DISK[u.fsPath] ?? "");
+    const diskKey = keyOf(u.fsPath);
+    const cached = workspace.textDocuments.find((d) => (d as { uri: Uri }).uri.fsPath === u.fsPath);
+    if (cached) return cached;
+    const doc = makeDoc(u, FROZEN[diskKey] ?? DISK[diskKey] ?? DISK[u.fsPath] ?? "");
+    workspace.textDocuments.push(doc);
+    return doc;
   },
   async applyEdit() { return true; },
+  fs: {
+    async readFile(uri: Uri) {
+      const key = keyOf(uri.fsPath);
+      if (!(key in DISK)) throw new Error("ENOENT: " + uri.fsPath);
+      return Buffer.from(DISK[key], "utf8");
+    },
+    async writeFile(uri: Uri, bytes: Uint8Array) {
+      const key = keyOf(uri.fsPath);
+      DISK[key] = Buffer.from(bytes).toString("utf8");
+      META[key] = { mtime: ++mockClock, size: bytes.byteLength };
+    },
+    async stat(uri: Uri) {
+      const meta = META[keyOf(uri.fsPath)];
+      if (!meta) throw new Error("ENOENT: " + uri.fsPath);
+      return { type: 1, ctime: meta.mtime, mtime: meta.mtime, size: meta.size };
+    },
+  },
   async saveAll() { return true; },
   onDidChangeConfiguration() { return { dispose() {} }; },
   textDocuments: [] as unknown[],
@@ -132,7 +167,12 @@ export const window = {
   showInformationMessage: async () => undefined,
   showWarningMessage: async () => undefined,
   showErrorMessage: async () => undefined,
-  showTextDocument: async () => ({ document: makeDoc(new Uri(ROOT + "/a.ts"), "") }),
+  showTextDocument: async (target: unknown) => {
+    const uri = ((target as { uri?: Uri })?.uri ?? (target as Uri));
+    const doc = await workspace.openTextDocument(uri);
+    (window as unknown as { activeTextEditor: unknown }).activeTextEditor = { document: doc };
+    return { document: doc };
+  },
   onDidChangeActiveTextEditor: () => ({ dispose() {} }),
   onDidChangeTerminalShellIntegration: () => ({ dispose() {} }),
   tabGroups: { all: [] as { input: unknown }[], close: async () => undefined },
@@ -146,6 +186,15 @@ export const commands = {
     }
     if (cmd === "vscode.executeReferenceProvider") {
       return [new Location(new Uri(ROOT + "/use.ts"), new Range(new Position(7, 3), new Position(7, 9)))];
+    }
+    if (cmd === "workbench.action.files.revert") {
+      const active = (window.activeTextEditor as { document?: { uri?: Uri } } | undefined)?.document?.uri;
+      if (active) {
+        delete FROZEN[keyOf(active.fsPath)];
+        const i = workspace.textDocuments.findIndex((d) => (d as { uri: Uri }).uri.fsPath === active.fsPath);
+        if (i >= 0) workspace.textDocuments.splice(i, 1);
+      }
+      return undefined;
     }
     if (cmd === "vscode.executeWorkspaceSymbolProvider") {
       return [new SymbolInformation("mockSymbol", 11, "Mock", new Location(new Uri(ROOT + "/def.ts"), new Range(new Position(2, 1), new Position(2, 5))))];

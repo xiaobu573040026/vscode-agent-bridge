@@ -41,7 +41,7 @@ VSCode 智能体桥是一个 VS Code 扩展。它把编辑器内部那些**智�
 ### 1. 安装
 
 ```bash
-code --install-extension vscode-agent-bridge-0.1.7.vsix --force
+code --install-extension vscode-agent-bridge-0.1.8.vsix --force
 ```
 
 扩展在 VS Code 启动后自动激活（`onStartupFinished`），并按当前工作区创建一个命名管道通道。
@@ -69,7 +69,7 @@ node "<扩展目录>/dist/cli.js" config --format json --workspace .            
     "vsab": {
       "command": "node",
       "args": [
-        "C:/Users/you/.vscode/extensions/vsab.vscode-agent-bridge-0.1.7/dist/cli.js",
+        "C:/Users/you/.vscode/extensions/vsab.vscode-agent-bridge-0.1.8/dist/cli.js",
         "mcp",
         "--workspace",
         "C:/absolute/path/to/workspace"
@@ -116,7 +116,7 @@ node dist/cli.js call read_file_range --json '{"file":"src/index.ts","startLine"
     transport: stdio
     command: node
     args:
-      - C:/Users/you/.vscode/extensions/vsab.vscode-agent-bridge-0.1.7/dist/cli.js
+      - C:/Users/you/.vscode/extensions/vsab.vscode-agent-bridge-0.1.8/dist/cli.js
       - mcp
       - --workspace
       - C:/absolute/path/to/workspace
@@ -133,7 +133,7 @@ VS Code 1.149.0 / Windows 11 / Node 24，扩展装进真实编辑器后逐项调
 
 | 场景 | 实测结果 |
 |---|---|
-| `doctor` | 握手成功，`serverInfo` 返回，15 个工具可用（collaborate 组默认关闭） |
+| `doctor` | 握手成功，`serverInfo` 返回，16 个工具可用（collaborate 组默认关闭） |
 | `read_file_range` | 读到真实工作区文件内容与总行数 |
 | `get_diagnostics` | 对 `src/extension.ts` 返回 `No diagnostics.` |
 | `get_symbol_info` | 定位到 `activate` 定义行，并追到 TypeScript 库里的类型定义 |
@@ -143,7 +143,7 @@ VS Code 1.149.0 / Windows 11 / Node 24，扩展装进真实编辑器后逐项调
 | `execute_command` | 宿主回退执行，`exitCode=0`，`output="42"` |
 | `list_workspaces` | 返回真实 `fsPath` 与由它派生的通道名 |
 
-离线部分另有 18 项协议断言（`test/smoke.ts`）与 4 项 CLI 帧转换断言（`test/cli-test.mjs`），都用 `vscode` 替身跑，不依赖编辑器。
+离线部分另有 45 项协议断言（`test/smoke.ts`）与 11 项 CLI 断言（`test/cli-test.mjs`），都用 `vscode` 替身跑，不依赖编辑器。
 
 ## 已知限制
 
@@ -174,7 +174,8 @@ VS Code 1.149.0 / Windows 11 / Node 24，扩展装进真实编辑器后逐项调
 | `rename_symbol` | ⚠️ | 走 LSP 重命名，跨文件改导入 |
 | `open_files` | | 在编辑器里打开文件并定位 |
 | `format_document` | | 用配置好的格式化器格式化 |
-| `read_file_range` | | 读编辑器视角的文件内容（含未保存缓冲） |
+| `read_file_range` | | 读编辑器视角的文件内容（含未保存缓冲）；缓冲落后于磁盘时标记 `diskChanged` |
+| `revert_file` | ⚠️ | 丢弃缓冲、重新读盘（外部工具改过文件后用） |
 
 ### run —— 执行
 
