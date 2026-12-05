@@ -40,17 +40,17 @@ export const editTools: ToolDefinition[] = [
   {
     name: "propose_edit",
     group: "edit",
-    title: "Propose edit (human in the loop)",
+    title: "提议修改（人工确认）",
     description:
-      "Apply changes only after a human accepts them: the extension opens a VS Code diff of the proposed content and waits for approval. " +
-      "Preferred over apply_edit for anything non-trivial. Each edit spec is {file, newContent} or {file, oldText, newText} or {file, startLine, endLine, newText}.",
+      "只有人点了接受才真正改动文件：扩展会打开 VS Code diff 展示拟改内容并等待确认。" +
+      "任何非微不足道的改动都优先用它，而不是 apply_edit。每条 edit 规格是 {file, newContent}、{file, oldText, newText} 或 {file, startLine, endLine, newText}。",
     dangerous: true,
     inputSchema: {
       type: "object",
       properties: {
         edits: {
           type: "array",
-          description: "Edit specs to apply together.",
+          description: "一起应用的修改规格列表。",
           items: {
             type: "object",
             properties: {
@@ -65,7 +65,7 @@ export const editTools: ToolDefinition[] = [
             additionalProperties: false,
           },
         },
-        timeoutMs: { type: "number", description: "How long to wait for the human (default 120000).", default: 120000 },
+        timeoutMs: { type: "number", description: "等待人工确认的毫秒数（默认 120000）。", default: 120000 },
       },
       required: ["edits"],
       additionalProperties: false,
@@ -99,9 +99,9 @@ export const editTools: ToolDefinition[] = [
   {
     name: "apply_edit",
     group: "edit",
-    title: "Apply edit directly",
+    title: "直接应用修改",
     description:
-      "Apply edits immediately without a diff preview. Gated by vsab.security.approvalMode. Same edit spec format as propose_edit.",
+      "不经 diff 预览直接写盘。受 vsab.security.approvalMode 约束。edit 规格格式与 propose_edit 相同。",
     dangerous: true,
     inputSchema: {
       type: "object",
@@ -150,8 +150,8 @@ export const editTools: ToolDefinition[] = [
   {
     name: "rename_symbol",
     group: "edit",
-    title: "Rename symbol",
-    description: "LSP-powered rename across the whole workspace, including imports. Requires the cursor to be on the symbol.",
+    title: "重命名符号",
+    description: "由 LSP 驱动的全工作区重命名，连 import 一起改。要求位置正好落在符号上。",
     dangerous: true,
     inputSchema: {
       type: "object",
@@ -175,8 +175,8 @@ export const editTools: ToolDefinition[] = [
   {
     name: "open_files",
     group: "edit",
-    title: "Open files",
-    description: "Open files in the editor, optionally at a position, so the human can see what the agent is working on.",
+    title: "打开文件",
+    description: "在编辑器里打开文件（可指定位置），让人看到智能体正在处理什么。",
     inputSchema: {
       type: "object",
       properties: {
@@ -200,8 +200,8 @@ export const editTools: ToolDefinition[] = [
   {
     name: "format_document",
     group: "edit",
-    title: "Format document",
-    description: "Run the configured formatter on a file (or the active editor).",
+    title: "格式化文件",
+    description: "对某个文件（或当前活动编辑器）运行已配置的格式化器。",
     inputSchema: {
       type: "object",
       properties: { file: { type: "string" } },
@@ -212,15 +212,15 @@ export const editTools: ToolDefinition[] = [
   {
     name: "read_file_range",
     group: "edit",
-    title: "Read file range",
+    title: "读取文件片段",
     description:
-      "Read a line range from a file as the editor sees it (including unsaved buffers). Prefer this over shell cat when the file may be dirty.",
+      "按编辑器所见读取文件的若干行（包含未保存的缓冲区内容）。文件可能是脏的时候，优先用它而不是 shell cat。",
     inputSchema: {
       type: "object",
       properties: {
         file: { type: "string" },
         startLine: { type: "integer", minimum: 1, default: 1 },
-        endLine: { type: "integer", minimum: 1, description: "Inclusive. Defaults to startLine + 199." },
+        endLine: { type: "integer", minimum: 1, description: "含首含尾。默认到 startLine + 199。" },
       },
       required: ["file"],
       additionalProperties: false,

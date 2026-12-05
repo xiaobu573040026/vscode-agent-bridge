@@ -88,7 +88,7 @@ export class ToolRegistry {
       return this.finish(name, ctx, started, false, "tool " + name + " is switched off individually (vsab.disabledTools)");
     }
     if (!groups.has(def.group)) {
-      return this.finish(name, ctx, started, false, "tool " + name + " is disabled (group '" + def.group + "' is off). Enable it in the Agent Bridge panel or via vsab.tools." + def.group);
+      return this.finish(name, ctx, started, false, "工具 " + name + " 所在的 '" + def.group + "' 分组已关闭。请在智能体桥面板里打开该工具，或修改设置 vsab.tools." + def.group);
     }
 
     let args: Record<string, unknown>;

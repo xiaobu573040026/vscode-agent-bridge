@@ -95,7 +95,7 @@ function parseArgs(argv: string[]): Options {
 
 function help(): void {
   console.log([
-    "vscode-agent-bridge " + SERVER_VERSION + " - bridge MCP clients to the VS Code Agent Bridge extension",
+    "vscode-agent-bridge " + SERVER_VERSION + " —— 把 MCP 客户端桥接到 VS Code 智能体桥扩展",
     "",
     "Usage:",
     "  vscode-agent-bridge mcp    [--workspace <dir>]           run a stdio MCP server backed by the extension",

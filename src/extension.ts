@@ -76,7 +76,7 @@ function makeHost(folder?: vscode.WorkspaceFolder): RpcHost {
         async requireApproval(reason: string): Promise<boolean> {
           const mode = config().get<string>("security.approvalMode", "destructive-only");
           if (mode === "never") return true;
-          const pick = await vscode.window.showWarningMessage("Agent Bridge: " + reason, { modal: false }, "允许", "拒绝");
+          const pick = await vscode.window.showWarningMessage("智能体桥: " + reason, { modal: false }, "允许", "拒绝");
           return pick === "允许";
         },
       };
@@ -157,7 +157,7 @@ async function startServersOnce(): Promise<void> {
     serverState = "error";
     lastError = (err as Error).message;
     log("start failed: " + lastError);
-    void vscode.window.showErrorMessage("Agent Bridge 启动失败: " + lastError);
+    void vscode.window.showErrorMessage("智能体桥 启动失败: " + lastError);
   }
   updateStatus();
   panel?.refresh();
@@ -195,7 +195,7 @@ function updateStatus(): void {
   const conns = pipeConns + (httpServer?.connections() ?? 0);
   statusItem.text = serverState === "running" ? "$(plug) Bridge " + (conns || "") : "$(debug-disconnect) Bridge";
   statusItem.tooltip = [
-    "VSCode Agent Bridge " + SERVER_VERSION,
+    "VSCode 智能体桥 " + SERVER_VERSION,
     "状态: " + serverState,
     pipeServers.length
       ? "管道: " + pipeServers.length + " 条 (" + pipeServers.map((s) => s.address).join(", ") + ")"
@@ -312,7 +312,7 @@ export function clientConfigs(): Record<string, string> {
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   extensionRoot = context.extensionUri.fsPath;
-  output = vscode.window.createOutputChannel("Agent Bridge");
+  output = vscode.window.createOutputChannel("智能体桥");
   store = new Store(config().get<number>("audit.maxEntries", 500));
   registry = new ToolRegistry(store);
   registry.register(...allTools);
@@ -332,11 +332,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }),
     vscode.commands.registerCommand("vsab.startServer", async () => {
       await startServers();
-      void vscode.window.showInformationMessage("Agent Bridge: " + serverState);
+      void vscode.window.showInformationMessage("智能体桥: " + serverState);
     }),
     vscode.commands.registerCommand("vsab.stopServer", async () => {
       await stopServers();
-      void vscode.window.showInformationMessage("Agent Bridge 已停止");
+      void vscode.window.showInformationMessage("智能体桥 已停止");
     }),
     vscode.commands.registerCommand("vsab.copyConfig", async () => {
       const cfgText = clientConfigs().mcpStdio;

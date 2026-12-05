@@ -119,6 +119,11 @@ export const workspace = {
   textDocuments: [] as unknown[],
 };
 
+/** Mirror of the editor tab type the diff review closes afterwards. */
+export class TabInputTextDiff {
+  constructor(public original: Uri, public modified: Uri) {}
+}
+
 export const window = {
   activeTextEditor: undefined,
   createOutputChannel: () => ({ appendLine() {}, show() {}, dispose() {} }),
@@ -129,6 +134,8 @@ export const window = {
   showErrorMessage: async () => undefined,
   showTextDocument: async () => ({ document: makeDoc(new Uri(ROOT + "/a.ts"), "") }),
   onDidChangeActiveTextEditor: () => ({ dispose() {} }),
+  onDidChangeTerminalShellIntegration: () => ({ dispose() {} }),
+  tabGroups: { all: [] as { input: unknown }[], close: async () => undefined },
 };
 
 export const commands = {

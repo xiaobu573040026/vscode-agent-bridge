@@ -166,13 +166,13 @@ function findDiffTab(original: vscode.Uri): vscode.Tab | undefined {
 async function reviewOne(item: PreparedEdit, index: number, total: number, timeoutMs: number): Promise<DiffDecision> {
   const original = await vscode.workspace.openTextDocument(item.uri);
   const rightDoc = await vscode.workspace.openTextDocument({ content: item.after, language: original.languageId });
-  const title = "Agent Bridge: " + item.label;
+  const title = "智能体桥: " + item.label;
   await vscode.commands.executeCommand("vscode.diff", item.uri, rightDoc.uri, title, { preview: true });
 
   const summary = item.label + (total > 1 ? " (" + index + "/" + total + ")" : "");
   const pick = await Promise.race([
     vscode.window.showInformationMessage(
-      "Agent Bridge 请求修改 " + summary + "（已打开 diff 预览）",
+      "智能体桥 请求修改 " + summary + "（已打开 diff 预览）",
       { modal: false },
       "应用修改",
       "拒绝",

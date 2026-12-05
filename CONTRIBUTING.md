@@ -16,7 +16,7 @@ npm run package
 code --install-extension vscode-agent-bridge-0.1.1.vsix --force
 ```
 
-然后命令面板执行 **Agent Bridge: 打开控制面板** 看状态，或：
+然后命令面板执行 **智能体桥: 打开控制面板** 看状态，或：
 
 ```bash
 node dist/cli.js doctor --workspace .

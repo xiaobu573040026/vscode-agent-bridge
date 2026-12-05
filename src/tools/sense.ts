@@ -9,21 +9,21 @@ export const senseTools: ToolDefinition[] = [
   {
     name: "get_diagnostics",
     group: "sense",
-    title: "Get diagnostics",
+    title: "获取诊断",
     description:
-      "Return the language-server diagnostics VS Code already computed (errors, warnings, hints) without running a build. " +
-      "Much faster than invoking tsc/eslint. Use changedOnly=true to scan only git-modified files.",
+      "返回 VS Code 语言服务已经算好的诊断（错误、警告、提示），不必跑一次构建，比调用 tsc/eslint 快得多。" +
+      "changedOnly=true 只扫描 git 修改过的文件。",
     inputSchema: {
       type: "object",
       properties: {
-        filePaths: { type: "array", items: { type: "string" }, description: "Workspace-relative or absolute file paths. Omit to scan the whole workspace." },
+        filePaths: { type: "array", items: { type: "string" }, description: "工作区相对路径或绝对路径。省略则扫描整个工作区。" },
         severities: {
           type: "array",
           items: { type: "string", enum: ["error", "warning", "information", "hint"] },
-          description: "Severity filter, default all.",
+          description: "严重级别过滤，默认全部。",
         },
-        changedOnly: { type: "boolean", description: "Only scan files reported by git status.", default: false },
-        maxResults: { type: "number", description: "Cap on returned items (default 300).", default: 300 },
+        changedOnly: { type: "boolean", description: "只扫描 git status 报告的文件。", default: false },
+        maxResults: { type: "number", description: "返回条目上限（默认 300）。", default: 300 },
       },
       additionalProperties: false,
     },
@@ -40,20 +40,20 @@ export const senseTools: ToolDefinition[] = [
   {
     name: "get_symbol_info",
     group: "sense",
-    title: "Get symbol info",
+    title: "语义位置信息",
     description:
-      "Resolve a symbol at a position: definition, type definition, implementations, references, hover docs and signature. " +
-      "Returns compact file:line:col hits instead of whole files, which keeps agent context small.",
+      "解析某个位置的符号：定义、类型定义、实现、引用、悬停文档与签名。" +
+      "返回紧凑的 文件:行:列 命中，而不是整个文件，以节省智能体上下文。",
     inputSchema: {
       type: "object",
       properties: {
-        file: { type: "string", description: "File path (workspace-relative or absolute)." },
-        line: { type: "number", description: "1-based line number.", default: 1 },
-        character: { type: "number", description: "1-based column number.", default: 1 },
+        file: { type: "string", description: "文件路径（工作区相对或绝对）。" },
+        line: { type: "number", description: "行号，从 1 开始。", default: 1 },
+        character: { type: "number", description: "列号，从 1 开始。", default: 1 },
         kinds: {
           type: "array",
           items: { type: "string", enum: ["definition", "typeDefinition", "implementation", "references", "hover", "signature"] },
-          description: "What to resolve. Default: definition, typeDefinition, hover.",
+          description: "要解析哪几类信息。默认 definition、typeDefinition、hover。",
         },
       },
       required: ["file"],
@@ -70,8 +70,8 @@ export const senseTools: ToolDefinition[] = [
   {
     name: "get_references",
     group: "sense",
-    title: "Find references",
-    description: "Find all references to the symbol at a position across the workspace.",
+    title: "查找引用",
+    description: "在整个工作区查找某个位置符号的所有引用。",
     inputSchema: {
       type: "object",
       properties: {
@@ -96,11 +96,11 @@ export const senseTools: ToolDefinition[] = [
   {
     name: "workspace_outline",
     group: "sense",
-    title: "Document outline",
-    description: "Structured outline (classes, functions, fields) of one file. Cheaper than reading the file when you only need structure.",
+    title: "文件大纲",
+    description: "一个文件的结构化大纲（类、函数、字段）。只需要看结构时比重读整个文件便宜。",
     inputSchema: {
       type: "object",
-      properties: { file: { type: "string", description: "File path." } },
+      properties: { file: { type: "string", description: "文件路径。" } },
       required: ["file"],
       additionalProperties: false,
     },
@@ -109,12 +109,12 @@ export const senseTools: ToolDefinition[] = [
   {
     name: "search_symbols",
     group: "sense",
-    title: "Search workspace symbols",
-    description: "Workspace-wide symbol search (the Ctrl+T index). Use it to locate a definition by name without knowing the file.",
+    title: "搜索工作区符号",
+    description: "全工作区符号检索（即 Ctrl+T 的索引）。不知道文件在哪时，用它按名字定位定义。",
     inputSchema: {
       type: "object",
       properties: {
-        query: { type: "string", description: "Symbol name or fragment." },
+        query: { type: "string", description: "符号名或片段。" },
         maxResults: { type: "number", default: 50 },
       },
       required: ["query"],
@@ -128,10 +128,10 @@ export const senseTools: ToolDefinition[] = [
   {
     name: "list_workspaces",
     group: "sense",
-    title: "List VS Code workspaces",
+    title: "列出 VS Code 窗口",
     description:
-      "List the VS Code windows this extension is running in, with the exact channel (named pipe / socket) to connect to. " +
-      "Use it to verify that an agent is talking to the window you think it is.",
+      "列出本扩展正在运行的 VS Code 窗口，以及每个窗口确切的连接通道（命名管道 / socket）。" +
+      "用它核对智能体连的是不是你以为的那个窗口。",
     global: true,
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     handler: async () => {

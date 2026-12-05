@@ -1,8 +1,8 @@
 {
   "name": "vscode-agent-bridge",
-  "displayName": "VSCode Agent Bridge",
-  "description": "Turn VS Code into a semantic backend for AI agents: LSP diagnostics, symbol navigation, workspace rename, terminal, debugging and human-in-the-loop diff review over stdio / HTTP / named pipe.",
-  "version": "0.1.6",
+  "displayName": "VSCode 智能体桥",
+  "description": "把 VS Code 变成 AI 智能体的语义后端：LSP 诊断、符号导航、跨文件重命名、终端执行、调试，以及带人工确认的 diff 审阅；支持 stdio、streamable HTTP 与命名管道三种传输。",
+  "version": "0.1.7",
   "publisher": "vsab",
   "repository": { "type": "git", "url": "https://github.com/xiaobu573040026/vscode-agent-bridge.git" },
   "homepage": "https://github.com/xiaobu573040026/vscode-agent-bridge#readme",
@@ -16,14 +16,14 @@
   "bin": { "vscode-agent-bridge": "./dist/cli.js" },
   "contributes": {
     "commands": [
-      { "command": "vsab.openPanel", "title": "Agent Bridge: 打开控制面板", "category": "Agent Bridge" },
-      { "command": "vsab.startServer", "title": "Agent Bridge: 启动服务", "category": "Agent Bridge" },
-      { "command": "vsab.stopServer", "title": "Agent Bridge: 停止服务", "category": "Agent Bridge" },
-      { "command": "vsab.copyConfig", "title": "Agent Bridge: 复制客户端配置", "category": "Agent Bridge" },
-      { "command": "vsab.showLog", "title": "Agent Bridge: 查看日志", "category": "Agent Bridge" }
+      { "command": "vsab.openPanel", "title": "智能体桥: 打开控制面板", "category": "智能体桥" },
+      { "command": "vsab.startServer", "title": "智能体桥: 启动服务", "category": "智能体桥" },
+      { "command": "vsab.stopServer", "title": "智能体桥: 停止服务", "category": "智能体桥" },
+      { "command": "vsab.copyConfig", "title": "智能体桥: 复制客户端配置", "category": "智能体桥" },
+      { "command": "vsab.showLog", "title": "智能体桥: 查看日志", "category": "智能体桥" }
     ],
     "configuration": {
-      "title": "VSCode Agent Bridge",
+      "title": "VSCode 智能体桥",
       "properties": {
         "vsab.enabled": { "type": "boolean", "default": true, "description": "启用桥接服务" },
         "vsab.transport.pipe": { "type": "boolean", "default": true, "description": "启用命名管道（本机 CLI）" },

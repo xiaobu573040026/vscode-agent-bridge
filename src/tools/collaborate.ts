@@ -9,29 +9,29 @@ export const collaborateTools: ToolDefinition[] = [
   {
     name: "debug_state",
     group: "collaborate",
-    title: "Debug state",
-    description: "Report whether a debug session is active, its type and the number of breakpoints.",
+    title: "调试状态",
+    description: "报告是否有调试会话在运行、其类型以及断点数量。",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     handler: async () => debugState(),
   },
   {
     name: "debug_start",
     group: "collaborate",
-    title: "Start debugging",
+    title: "启动调试",
     description:
-      "Start a debug session by launch-configuration name, by debugger type, or with a full configuration object. " +
-      "Lets an agent set breakpoints and inspect real runtime state instead of guessing.",
+      "按 launch 配置名、按调试器类型，或给一份完整配置对象来启动调试会话。" +
+      "让智能体可以下断点、看真实运行时状态，而不是靠猜。",
     dangerous: true,
     inputSchema: {
       type: "object",
       properties: {
-        name: { type: "string", description: "Name of an existing launch.json configuration." },
-        type: { type: "string", description: "Debugger type, e.g. node, python, go, lldb." },
+        name: { type: "string", description: "已存在的 launch.json 配置名。" },
+        type: { type: "string", description: "调试器类型，例如 node、python、go、lldb。" },
         request: { type: "string", enum: ["launch", "attach"], default: "launch" },
         program: { type: "string" },
         args: { type: "array", items: { type: "string" } },
         cwd: { type: "string" },
-        configuration: { type: "object", description: "Full DebugConfiguration object (overrides the other fields)." },
+        configuration: { type: "object", description: "完整的 DebugConfiguration 对象（会覆盖其它字段）。" },
         noDebug: { type: "boolean", default: false },
       },
       additionalProperties: false,
@@ -41,16 +41,16 @@ export const collaborateTools: ToolDefinition[] = [
   {
     name: "debug_stop",
     group: "collaborate",
-    title: "Stop debugging",
-    description: "Stop the active debug session.",
+    title: "停止调试",
+    description: "停止当前活动的调试会话。",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     handler: async () => stopDebug(),
   },
   {
     name: "set_breakpoints",
     group: "collaborate",
-    title: "Set breakpoints",
-    description: "Add source breakpoints at the given 1-based lines of a file.",
+    title: "设置断点",
+    description: "在文件的指定行（从 1 开始）设置源码断点。",
     inputSchema: {
       type: "object",
       properties: {
@@ -66,8 +66,8 @@ export const collaborateTools: ToolDefinition[] = [
   {
     name: "preview_url",
     group: "collaborate",
-    title: "Preview URL",
-    description: "Open a URL (usually a local dev server) in the browser so the human sees the same page the agent is reasoning about.",
+    title: "预览 URL",
+    description: "在浏览器里打开一个 URL（通常是本地开发服务器），让人看到智能体正在推理的那个页面。",
     inputSchema: {
       type: "object",
       properties: { url: { type: "string" } },
@@ -79,8 +79,8 @@ export const collaborateTools: ToolDefinition[] = [
   {
     name: "focus_editor",
     group: "collaborate",
-    title: "Focus editor position",
-    description: "Move the cursor/selection to a position and reveal it, so the human looks exactly where the agent is pointing.",
+    title: "聚焦编辑器位置",
+    description: "把光标/选区移到某个位置并滚动到可见，让人看向智能体所指的那一行。",
     inputSchema: {
       type: "object",
       properties: {
@@ -96,8 +96,8 @@ export const collaborateTools: ToolDefinition[] = [
   {
     name: "list_vscode_commands",
     group: "collaborate",
-    title: "List VS Code commands",
-    description: "Search the command palette registry to discover command ids.",
+    title: "列出 VS Code 命令",
+    description: "检索命令面板注册表，找出可用的命令 id。",
     inputSchema: {
       type: "object",
       properties: { filter: { type: "string" }, max: { type: "number", default: 200 } },
@@ -108,9 +108,9 @@ export const collaborateTools: ToolDefinition[] = [
   {
     name: "execute_vscode_command",
     group: "collaborate",
-    title: "Execute VS Code command",
+    title: "执行 VS Code 命令",
     description:
-      "Run a VS Code command id. Only ids matching vsab.security.commandAllowlist are allowed, and the human is asked to confirm each run.",
+      "执行一个 VS Code 命令 id。只允许命中 vsab.security.commandAllowlist 的 id，且每次执行都要人确认。",
     dangerous: true,
     inputSchema: {
       type: "object",
@@ -129,8 +129,8 @@ export const collaborateTools: ToolDefinition[] = [
   {
     name: "show_message",
     group: "collaborate",
-    title: "Show message to human",
-    description: "Surface a short status message in the VS Code notification area.",
+    title: "向人显示消息",
+    description: "在 VS Code 通知区显示一条简短状态消息。",
     inputSchema: {
       type: "object",
       properties: {
@@ -143,9 +143,9 @@ export const collaborateTools: ToolDefinition[] = [
     handler: async (args) => {
       const message = args.message as string;
       const level = (args.level as string) ?? "info";
-      if (level === "error") void vscode.window.showErrorMessage("Agent Bridge: " + message);
-      else if (level === "warning") void vscode.window.showWarningMessage("Agent Bridge: " + message);
-      else void vscode.window.showInformationMessage("Agent Bridge: " + message);
+      if (level === "error") void vscode.window.showErrorMessage("智能体桥: " + message);
+      else if (level === "warning") void vscode.window.showWarningMessage("智能体桥: " + message);
+      else void vscode.window.showInformationMessage("智能体桥: " + message);
       return { shown: true };
     },
   },

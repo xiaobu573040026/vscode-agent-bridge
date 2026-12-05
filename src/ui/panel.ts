@@ -73,7 +73,7 @@ td.ok{color:#3cb46e}td.bad{color:#e05555}
 </head>
 <body>
 <div class="row" style="justify-content:space-between;margin-bottom:12px">
-  <div><h1>VSCode Agent Bridge</h1><div class="muted" id="sub" style="font-size:11px;margin-top:3px">loading…</div></div>
+  <div><h1>VSCode 智能体桥</h1><div class="muted" id="sub" style="font-size:11px;margin-top:3px">loading…</div></div>
   <div class="row">
     <button id="btn-restart" class="primary">重启服务</button>
     <button id="btn-stop">停止</button>
@@ -245,7 +245,7 @@ export class ControlPanel {
   private disposed = false;
 
   private constructor(private host: PanelHost) {
-    this.panel = vscode.window.createWebviewPanel("vsab.control", "Agent Bridge", vscode.ViewColumn.Active, {
+    this.panel = vscode.window.createWebviewPanel("vsab.control", "智能体桥", vscode.ViewColumn.Active, {
       enableScripts: true,
       retainContextWhenHidden: true,
     });

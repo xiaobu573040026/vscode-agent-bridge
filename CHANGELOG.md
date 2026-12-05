@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1.7
+
+只改文案、不改行为的版本：把面向人的界面与说明全部中文化，让中文用户在编辑器、命令面板、MCP 客户端与仓库页上看到一致的表述。
+
+### 中文化
+
+- 扩展元数据：`displayName` 改为「VSCode 智能体桥」，`description` 改为中文说明（原来是一整句英文）。
+- 命令面板：五个命令的标题与分类前缀由 `Agent Bridge` 改为「智能体桥」，例如「智能体桥: 打开控制面板」。
+- 状态栏、通知、审批弹窗、输出通道名、Webview 面板标题与页头、diff 预览标题、`show_message` 通知前缀、启动失败提示全部中文。
+- 15 个 MCP 工具的 `title`、`description` 与全部参数说明改为中文；参数名、枚举值、JSON Schema 结构保持不变，已写的调用代码无需改动。
+- 关闭分组时的提示改为中文（指出分组名与 `vsab.tools.<组>` 设置），CLI `--help` 首行改为中文。
+- README 与 DESIGN 中残留的英文命令名同步为「智能体桥: …」；LICENSE 的版权行保留英文原名。
+
+### 构建与测试
+
+- 测试 mock 补齐 `TabInputTextDiff`、`window.tabGroups` 与 `onDidChangeTerminalShellIntegration`，去掉 esbuild 的 `import-is-undefined` 警告。
+- `npm run test` 39 项、`npm run test:cli` 11 项全过；`npx tsc --noEmit` 0 错。
+
 ## 0.1.6
 
 一次以「找问题而不是加功能」为目标的全面审查：传输层、服务层、工具层、扩展入口逐条修复，并补了十余条回归断言。

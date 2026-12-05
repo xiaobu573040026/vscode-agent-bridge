@@ -1,4 +1,4 @@
-# VSCode Agent Bridge
+# VSCode 智能体桥（VSCode Agent Bridge）
 
 > 把 VS Code 的语言服务、诊断、diff 审阅和调试器，接到任意支持 MCP 的编码智能体上。
 
@@ -10,7 +10,7 @@
 
 ## 这是什么
 
-VSCode Agent Bridge 是一个 VS Code 扩展。它把编辑器内部那些**智能体拿不到、却又最值钱的能力**暴露成一套 [Model Context Protocol](https://modelcontextprotocol.io) 工具：
+VSCode 智能体桥是一个 VS Code 扩展。它把编辑器内部那些**智能体拿不到、却又最值钱的能力**暴露成一套 [Model Context Protocol](https://modelcontextprotocol.io) 工具：
 
 - 语言服务器已经算好的**诊断**（不用再跑一遍 tsc / eslint）
 - **符号解析**：定义、类型定义、实现、引用、悬停文档、签名
@@ -41,14 +41,14 @@ VSCode Agent Bridge 是一个 VS Code 扩展。它把编辑器内部那些**智�
 ### 1. 安装
 
 ```bash
-code --install-extension vscode-agent-bridge-0.1.6.vsix --force
+code --install-extension vscode-agent-bridge-0.1.7.vsix --force
 ```
 
 扩展在 VS Code 启动后自动激活（`onStartupFinished`），并按当前工作区创建一个命名管道通道。
 
 ### 2. 打开控制台
 
-命令面板（`Ctrl+Shift+P`）执行 **`Agent Bridge: 打开控制面板`**。面板里有四块：状态、传输、安全、工具。
+命令面板（`Ctrl+Shift+P`）执行 **`智能体桥: 打开控制面板`**。面板里有四块：状态、传输、安全、工具。
 
 ### 3. 接到你的智能体
 
@@ -69,7 +69,7 @@ node "<扩展目录>/dist/cli.js" config --format json --workspace .            
     "vsab": {
       "command": "node",
       "args": [
-        "C:/Users/you/.vscode/extensions/vsab.vscode-agent-bridge-0.1.6/dist/cli.js",
+        "C:/Users/you/.vscode/extensions/vsab.vscode-agent-bridge-0.1.7/dist/cli.js",
         "mcp",
         "--workspace",
         "C:/absolute/path/to/workspace"
@@ -116,7 +116,7 @@ node dist/cli.js call read_file_range --json '{"file":"src/index.ts","startLine"
     transport: stdio
     command: node
     args:
-      - C:/Users/you/.vscode/extensions/vsab.vscode-agent-bridge-0.1.6/dist/cli.js
+      - C:/Users/you/.vscode/extensions/vsab.vscode-agent-bridge-0.1.7/dist/cli.js
       - mcp
       - --workspace
       - C:/absolute/path/to/workspace
@@ -244,9 +244,9 @@ npm run build       # esbuild → dist/extension.js
 npm run package     # 打 vsix
 ```
 
-按 `F5` 启动扩展开发宿主，然后 `Agent Bridge: 打开控制面板`。
+按 `F5` 启动扩展开发宿主，然后 `智能体桥: 打开控制面板`。
 
-调试协议时把日志通道打开：命令面板执行 **`Agent Bridge: 显示日志`**。
+调试协议时把日志通道打开：命令面板执行 **`智能体桥: 显示日志`**。
 
 ## 路线图
 
