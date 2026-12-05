@@ -41,7 +41,7 @@ VSCode Agent Bridge 是一个 VS Code 扩展。它把编辑器内部那些**智�
 ### 1. 安装
 
 ```bash
-code --install-extension vscode-agent-bridge-0.1.4.vsix --force
+code --install-extension vscode-agent-bridge-0.1.5.vsix --force
 ```
 
 扩展在 VS Code 启动后自动激活（`onStartupFinished`），并按当前工作区创建一个命名管道通道。
@@ -61,7 +61,7 @@ node "<扩展目录>/dist/cli.js" config --format json --workspace .            
 
 `--server-name`（默认 `vscode`）决定工具前缀，挂上后是 `mcp__vscode__get_diagnostics` 这一组。
 
-**stdio（最常见）**——扩展内的 CLI 把命名管道桥成 stdio，任何 MCP 客户端都能接：
+**stdio（最常见）**——扩展内的 CLI 把命名管道桥成 stdio，任何 MCP 客户端都能接。帧格式是 **NDJSON**（一行一个 JSON），不是 LSP 的 `Content-Length` 头：后者会让按行解析的标准 MCP 客户端读不到握手响应，表现为「进程活着、工具却从不出现」。
 
 ```json
 {
@@ -69,7 +69,7 @@ node "<扩展目录>/dist/cli.js" config --format json --workspace .            
     "vsab": {
       "command": "node",
       "args": [
-        "C:/Users/you/.vscode/extensions/vsab.vscode-agent-bridge-0.1.4/dist/cli.js",
+        "C:/Users/you/.vscode/extensions/vsab.vscode-agent-bridge-0.1.5/dist/cli.js",
         "mcp",
         "--workspace",
         "C:/absolute/path/to/workspace"
@@ -116,7 +116,7 @@ node dist/cli.js call read_file_range --json '{"file":"src/index.ts","startLine"
     transport: stdio
     command: node
     args:
-      - C:/Users/you/.vscode/extensions/vsab.vscode-agent-bridge-0.1.4/dist/cli.js
+      - C:/Users/you/.vscode/extensions/vsab.vscode-agent-bridge-0.1.5/dist/cli.js
       - mcp
       - --workspace
       - C:/absolute/path/to/workspace

@@ -2,7 +2,7 @@
   "name": "vscode-agent-bridge",
   "displayName": "VSCode Agent Bridge",
   "description": "Turn VS Code into a semantic backend for AI agents: LSP diagnostics, symbol navigation, workspace rename, terminal, debugging and human-in-the-loop diff review over stdio / HTTP / named pipe.",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "publisher": "vsab",
   "repository": { "type": "git", "url": "https://github.com/xiaobu573040026/vscode-agent-bridge.git" },
   "homepage": "https://github.com/xiaobu573040026/vscode-agent-bridge#readme",

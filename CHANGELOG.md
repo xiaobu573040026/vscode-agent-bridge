@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.5
+
+### 修复
+
+- **stdio 帧格式**：CLI 此前按 LSP 习惯输出 `Content-Length: n\r\n\r\n{json}`，而 MCP 的 stdio 传输规定一行一个 JSON。标准客户端（含 DSH 的 `@deepseek-ai/dsh-mcp-client`）按行解析，读到的第一行不是 JSON，`initialize` 响应因此被丢弃 —— 子进程一直活着等 stdin，但工具永远不注册，外部表现是「进程在、工具不在」。现改为 NDJSON 输出；输入方向仍同时接受 NDJSON 与 Content-Length 帧（向后兼容）。
+- CLI 测试的帧读取改为 NDJSON 优先、Content-Length 兜底，两种输入都有覆盖。
+
 ## 0.1.4
 
 ### 新增

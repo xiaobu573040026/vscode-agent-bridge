@@ -154,7 +154,10 @@ function frameReader(onMessage: (json: string) => void): (chunk: Buffer) => void
 }
 
 function writeFrame(message: string): void {
-  process.stdout.write("Content-Length: " + Buffer.byteLength(message, "utf8") + "\r\n\r\n" + message);
+  // MCP's stdio transport is newline-delimited JSON — no LSP headers. DSH (and
+  // every other MCP client) parses one JSON object per line, so writing
+  // "Content-Length: n\r\n\r\n{...}" made the handshake unreadable.
+  process.stdout.write(message + "\n");
 }
 
 async function runMcp(opts: Options): Promise<void> {

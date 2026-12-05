@@ -48,6 +48,14 @@ function readFrames(stream, onMessage) {
     buf = Buffer.concat([buf, chunk]);
     for (;;) {
       const he = buf.indexOf("\r\n\r\n");
+      const nl = buf.indexOf("\n");
+      // NDJSON first (that is what the CLI writes now); LSP headers still tolerated.
+      if (nl >= 0 && (he < 0 || nl < he)) {
+        const line = buf.slice(0, nl).toString("utf8").trim();
+        buf = buf.slice(nl + 1);
+        if (line) onMessage(line);
+        continue;
+      }
       if (he < 0) return;
       const m = /content-length:\s*(\d+)/i.exec(buf.slice(0, he).toString("utf8"));
       if (!m) { buf = buf.slice(he + 4); continue; }
