@@ -1,3 +1,4 @@
+import * as path from "path";
 import * as vscode from "vscode";
 import { Store } from "./core/store";
 import { ToolRegistry } from "./core/registry";
@@ -26,6 +27,8 @@ let terminalService: TerminalService;
 let statusItem: vscode.StatusBarItem;
 let panel: ControlPanel | undefined;
 let serverState: "stopped" | "running" | "error" = "stopped";
+/** Abs path of the installed extension, used to point clients at the bundled CLI. */
+let extensionRoot = "";
 let lastError: string | undefined;
 
 export function log(message: string): void {
@@ -42,11 +45,18 @@ function enabledGroups(): Set<ToolGroup> {
   return set;
 }
 
+function isInside(child: string, parent: string): boolean {
+  const rel = path.relative(parent, child);
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
 function workspaceRoot(): string | undefined {
   const folders = vscode.workspace.workspaceFolders;
   if (!folders || !folders.length) return undefined;
   const active = vscode.window.activeTextEditor?.document.uri;
-  const match = active ? folders.find((f) => f.uri.scheme === active.scheme && active.fsPath.startsWith(f.uri.fsPath)) : undefined;
+  // A bare startsWith would map "C:/repo-other" onto folder "C:/repo"; compare
+  // path segments instead.
+  const match = active ? folders.find((f) => f.uri.scheme === active.scheme && isInside(active.fsPath, f.uri.fsPath)) : undefined;
   return (match ?? folders[0]).uri.fsPath;
 }
 
@@ -54,12 +64,14 @@ function makeHost(folder?: vscode.WorkspaceFolder): RpcHost {
   return {
     registry,
     groups: enabledGroups,
-    makeContext(client: string): ToolContext {
+    makeContext(client: string, signal?: AbortSignal): ToolContext {
       return {
         client,
+        signal,
         // The folder a request belongs to is decided by the pipe it arrived on,
         // so a client connected to the second root gets that root's boundaries.
         workspaceFolder: folder ?? vscode.workspace.workspaceFolders?.[0],
+        approvalMode: (config().get<string>("security.approvalMode", "destructive-only") as ToolContext["approvalMode"]) ?? "destructive-only",
         log,
         async requireApproval(reason: string): Promise<boolean> {
           const mode = config().get<string>("security.approvalMode", "destructive-only");
@@ -72,7 +84,30 @@ function makeHost(folder?: vscode.WorkspaceFolder): RpcHost {
   };
 }
 
+/** Config changes fire startServers() without awaiting it; two overlapping runs
+ * used to leave the first HTTP listener alive and the port unusable. */
+let startingServers: Promise<void> | undefined;
+let restartWanted = false;
+
 async function startServers(): Promise<void> {
+  if (startingServers) {
+    restartWanted = true;
+    return startingServers;
+  }
+  startingServers = (async () => {
+    do {
+      restartWanted = false;
+      await startServersOnce();
+    } while (restartWanted);
+  })();
+  try {
+    await startingServers;
+  } finally {
+    startingServers = undefined;
+  }
+}
+
+async function startServersOnce(): Promise<void> {
   await stopServers();
   if (!config().get<boolean>("enabled", true)) {
     serverState = "stopped";
@@ -100,9 +135,19 @@ async function startServers(): Promise<void> {
       if (failures.length) log("pipe unavailable for " + failures.join("; "));
     }
     if (config().get<boolean>("transport.http", false)) {
+      // One listen port means one workspace root. Silence here made every relative
+      // path of the second root fail with "path escapes the workspace", so the
+      // choice is explicit (vsab.http.workspace) and logged.
+      const httpRoot = pickHttpFolder(folders);
+      if (folders.length > 1) {
+        log(
+          "http serves only one root (" + (httpRoot?.name ?? "none") + "); other roots are reachable through the pipe transport. " +
+            "Set vsab.http.workspace to choose a different root.",
+        );
+      }
       httpServer = new HttpServer(
         { port: config().get<number>("http.port", 3921), token: config().get<string>("http.token", "") || undefined },
-        makeHost(),
+        makeHost(httpRoot),
         log,
       );
       await httpServer.start();
@@ -116,6 +161,21 @@ async function startServers(): Promise<void> {
   }
   updateStatus();
   panel?.refresh();
+}
+
+function pickHttpFolder(folders: readonly vscode.WorkspaceFolder[]): vscode.WorkspaceFolder | undefined {
+  if (!folders.length) return undefined;
+  const wanted = (config().get<string>("http.workspace", "") || "").trim().replace(/\\/g, "/").replace(/\/+$/, "");
+  if (wanted) {
+    const lower = wanted.toLowerCase();
+    const match = folders.find((f) => {
+      const fsPath = f.uri.fsPath.replace(/\\/g, "/").replace(/\/+$/, "");
+      return fsPath === wanted || fsPath.toLowerCase() === lower || f.name === wanted;
+    });
+    if (match) return match;
+    log("vsab.http.workspace='" + wanted + "' matches no folder; falling back to " + folders[0].name);
+  }
+  return folders[0];
 }
 
 async function stopServers(): Promise<void> {
@@ -231,17 +291,27 @@ export function clientConfigs(): Record<string, string> {
   const root = workspaceRoot() ?? "";
   const pipe = root ? pipePath(root) : "";
   const httpUrl = httpServer?.address ?? "http://127.0.0.1:" + config().get<number>("http.port", 3921) + "/mcp";
-  const cli = "npx -y vscode-agent-bridge mcp --workspace " + JSON.stringify(root);
+  const token = config().get<string>("http.token", "") || "";
+  // The npm package is not published, so "npx -y vscode-agent-bridge" would 404.
+  // Point clients at the CLI that ships inside this installed extension.
+  const cliPath = extensionRoot ? path.join(extensionRoot, "dist", "cli.js") : "";
+  const localArgs = cliPath ? [cliPath, "mcp", "--workspace", root] : [];
   return {
-    mcpStdio: JSON.stringify({ mcpServers: { vsab: { command: "npx", args: ["-y", "vscode-agent-bridge", "mcp", "--workspace", root] } } }, null, 2),
-    mcpHttp: JSON.stringify({ mcpServers: { vsab: { type: "http", url: httpUrl } } }, null, 2),
-    cli: "vsab call get_diagnostics --json '{\"changedOnly\":true}'",
+    mcpStdio: JSON.stringify({ mcpServers: { vsab: { command: "node", args: localArgs } } }, null, 2),
+    mcpStdioNpx: JSON.stringify({ mcpServers: { vsab: { command: "npx", args: ["-y", "vscode-agent-bridge", "mcp", "--workspace", root] } } }, null, 2),
+    mcpHttp: JSON.stringify(
+      { mcpServers: { vsab: token ? { type: "http", url: httpUrl, headers: { Authorization: "Bearer " + token } } : { type: "http", url: httpUrl } } },
+      null,
+      2,
+    ),
+    cli: "vscode-agent-bridge call get_diagnostics --json '{\"changedOnly\":true}' --workspace " + JSON.stringify(root),
     rawPipe: pipe,
-    shell: cli,
+    shell: "node " + JSON.stringify(cliPath) + " mcp --workspace " + JSON.stringify(root),
   };
 }
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
+  extensionRoot = context.extensionUri.fsPath;
   output = vscode.window.createOutputChannel("Agent Bridge");
   store = new Store(config().get<number>("audit.maxEntries", 500));
   registry = new ToolRegistry(store);
@@ -275,11 +345,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }),
     vscode.commands.registerCommand("vsab.showLog", () => output.show()),
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration("vsab")) {
-        log("configuration changed");
-        void startServers();
-        panel?.refresh();
-      }
+      if (!e.affectsConfiguration("vsab")) return;
+      log("configuration changed");
+      // Tool switches and security knobs are read per call, so they must not
+      // tear down live client connections. Only transport/port/enable changes do.
+      const needsRestart =
+        e.affectsConfiguration("vsab.enabled") ||
+        e.affectsConfiguration("vsab.transport") ||
+        e.affectsConfiguration("vsab.http");
+      registry.setDisabled(config().get<string[]>("disabledTools", []));
+      if (needsRestart) void startServers();
+      panel?.refresh();
+      updateStatus();
     }),
     vscode.window.onDidChangeActiveTextEditor(() => updateStatus()),
   );

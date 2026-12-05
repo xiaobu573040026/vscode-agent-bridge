@@ -1,9 +1,40 @@
 import * as vscode from "vscode";
-import { buildWorkspaceEdit, formatDocument, prepareEdits, reviewEdit } from "../services/edit";
+import { buildWorkspaceEdit, diskDrift, formatDocument, prepareEdits, reviewEdit, staleEdits } from "../services/edit";
+import type { PreparedEdit } from "../services/edit";
 import { openFiles } from "../services/nav";
 import { renameSymbol } from "../services/symbols";
 import { relPath, resolveFileUri } from "../services/workspace";
 import type { ToolDefinition } from "../core/types";
+
+/** Upper bound for one read_file_range response, so a frame can never be huge. */
+const MAX_READ_BYTES = 1024 * 1024;
+
+/** Write each prepared file to disk and report what actually landed. */
+async function savePrepared(prepared: PreparedEdit[]): Promise<{ savedFiles: string[]; saveErrors: string[] }> {
+  const savedFiles: string[] = [];
+  const saveErrors: string[] = [];
+  for (const item of prepared) {
+    const doc = vscode.workspace.textDocuments.find((d) => d.uri.fsPath === item.uri.fsPath);
+    let saved = false;
+    if (doc && doc.isDirty) {
+      try {
+        saved = await doc.save();
+      } catch (err) {
+        saveErrors.push(item.label + ": " + (err as Error).message);
+      }
+    }
+    if (!saved) {
+      try {
+        await vscode.workspace.fs.writeFile(item.uri, Buffer.from(item.after, "utf8"));
+        saved = true;
+      } catch (err) {
+        saveErrors.push(item.label + ": " + (err as Error).message);
+      }
+    }
+    if (saved) savedFiles.push(item.label);
+  }
+  return { savedFiles, saveErrors };
+}
 
 export const editTools: ToolDefinition[] = [
   {
@@ -47,9 +78,22 @@ export const editTools: ToolDefinition[] = [
         ctx.log("propose_edit rejected: " + (decision.reason ?? "unknown"));
         return { applied: false, reason: decision.reason ?? "rejected", files: prepared.map((p) => p.label) };
       }
+      // staleEdits() covers open buffers; diskDrift() covers files nobody has open.
+      const stale = [...staleEdits(prepared), ...(await diskDrift(prepared))];
+      if (stale.length) {
+        ctx.log("propose_edit aborted, edited during review: " + stale.join(", "));
+        return { applied: false, reason: "documents changed while the diff was open; re-run propose_edit", files: stale };
+      }
+      if (ctx.signal?.aborted) return { applied: false, reason: "cancelled before the diff was applied" };
       const ok = await vscode.workspace.applyEdit(buildWorkspaceEdit(prepared));
-      const saved = ok ? await vscode.workspace.saveAll(false) : false;
-      return { applied: ok, saved, files: prepared.map((p) => p.label) };
+      const save = ok ? await savePrepared(prepared) : { savedFiles: [] as string[], saveErrors: [] as string[] };
+      return {
+        applied: ok,
+        saved: ok && save.savedFiles.length === prepared.length,
+        files: prepared.map((p) => p.label),
+        savedFiles: save.savedFiles,
+        saveErrors: save.saveErrors,
+      };
     },
   },
   {
@@ -86,34 +130,13 @@ export const editTools: ToolDefinition[] = [
     handler: async (args, ctx) => {
       const prepared = await prepareEdits(args.edits as never);
       if (!prepared.length) return { applied: false, message: "no effective change" };
+      const stale = [...staleEdits(prepared), ...(await diskDrift(prepared))];
+      if (stale.length) return { applied: false, reason: "files changed since the patch was built; re-run apply_edit", files: stale };
+      if (ctx.signal?.aborted) return { applied: false, reason: "cancelled before the patch was written" };
       const ok = await vscode.workspace.applyEdit(buildWorkspaceEdit(prepared));
-      const savedFiles: string[] = [];
-      const saveErrors: string[] = [];
-      if (ok && args.save !== false) {
-        // saveAll() reports success for documents it never actually wrote (files opened only in memory),
-        // so each target is saved individually and the disk is the arbiter of truth.
-        for (const item of prepared) {
-          const doc = vscode.workspace.textDocuments.find((d) => d.uri.fsPath === item.uri.fsPath);
-          let saved = false;
-          if (doc && doc.isDirty) {
-            try {
-              saved = await doc.save();
-            } catch (err) {
-              saved = false;
-              saveErrors.push(item.label + ": " + (err as Error).message);
-            }
-          }
-          if (!saved) {
-            try {
-              await vscode.workspace.fs.writeFile(item.uri, Buffer.from(item.after, "utf8"));
-              saved = true;
-            } catch (err) {
-              saveErrors.push(item.label + ": " + (err as Error).message);
-            }
-          }
-          if (saved) savedFiles.push(item.label);
-        }
-      }
+      const save = ok && args.save !== false ? await savePrepared(prepared) : { savedFiles: [] as string[], saveErrors: [] as string[] };
+      const savedFiles = save.savedFiles;
+      const saveErrors = save.saveErrors;
       ctx.log("apply_edit " + (ok ? "ok" : "failed") + " files=" + prepared.length + " saved=" + savedFiles.length);
       return {
         applied: ok,
@@ -196,8 +219,8 @@ export const editTools: ToolDefinition[] = [
       type: "object",
       properties: {
         file: { type: "string" },
-        startLine: { type: "number", default: 1 },
-        endLine: { type: "number", description: "Inclusive. Defaults to startLine + 199." },
+        startLine: { type: "integer", minimum: 1, default: 1 },
+        endLine: { type: "integer", minimum: 1, description: "Inclusive. Defaults to startLine + 199." },
       },
       required: ["file"],
       additionalProperties: false,
@@ -208,12 +231,33 @@ export const editTools: ToolDefinition[] = [
       const start = Math.max(1, (args.startLine as number) ?? 1);
       const end = Math.min(doc.lineCount, (args.endLine as number) ?? start + 199);
       const lines: string[] = [];
-      for (let i = start; i <= end; i++) lines.push(i + "\t" + doc.lineAt(i - 1).text);
+      let bytes = 0;
+      let last = start - 1;
+      for (let i = start; i <= end; i++) {
+        const line = i + "\t" + doc.lineAt(i - 1).text;
+        const size = Buffer.byteLength(line) + 1;
+        // An unbounded response broke the whole pipe: 9MB in one frame tripped
+        // the write-buffer guard and dropped the connection for every client.
+        if (bytes + size > MAX_READ_BYTES) break;
+        lines.push(line);
+        bytes += size;
+        last = i;
+      }
+      const truncated = last < end;
+      if (!lines.length && start <= end) {
+        // A single line larger than the cap: return its head rather than nothing.
+        lines.push(doc.lineAt(start - 1).text.slice(0, MAX_READ_BYTES));
+        last = start;
+      }
       return {
         file: relPath(uri),
         dirty: doc.isDirty,
         totalLines: doc.lineCount,
-        range: start + "-" + end,
+        range: start + "-" + last,
+        truncated,
+        ...(truncated
+          ? { note: "stopped at " + MAX_READ_BYTES + " bytes; request a smaller range to read the rest" }
+          : {}),
         content: lines.join("\n"),
       };
     },

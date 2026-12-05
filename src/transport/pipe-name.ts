@@ -4,11 +4,13 @@ import * as path from "path";
 
 /**
  * Deterministic per-workspace channel name.
- * The workspace path is normalized to forward slashes and lower-cased so that
- * "C:/Repo" and "c:/repo" map to the same channel (upstream tools shipped this bug).
+ * The workspace path is normalized to forward slashes; case is folded only where
+ * the filesystem folds it too. Doing that on Linux made /home/u/Repo and
+ * /home/u/repo share one channel, so the second window stole the first's socket.
  */
 export function workspaceKey(workspacePath: string): string {
-  return workspacePath.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  const normalized = workspacePath.replace(/\\/g, "/").replace(/\/+$/, "");
+  return process.platform === "linux" ? normalized : normalized.toLowerCase();
 }
 
 export function channelHash(workspacePath: string): string {

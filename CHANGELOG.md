@@ -1,5 +1,79 @@
 # Changelog
 
+## 0.1.6
+
+一次以「找问题而不是加功能」为目标的全面审查：传输层、服务层、工具层、扩展入口逐条修复，并补了十余条回归断言。
+
+### 修复 — 传输层（管道）
+
+- 单帧超过 8 MB 现在回 `-32700` 并优雅 FIN。此前只对「无换行的残留缓冲」生效，带换行的超大帧照常解析；而且 `destroy()` 会丢掉已缓冲的响应，客户端只能看到连接重置。
+- 每个连接的并行请求上限 8，超出的排队；客户端不读导致待写字节超过 8 MB 时丢弃该连接。此前 `tools/call` 可无限并行压到扩展进程，慢客户端让写缓冲无界增长。
+- `start()` 幂等；已存在活实例时在所有平台都报 `another bridge instance is already listening on …; close the other VS Code window for this folder first`。此前 Windows 只会得到一个没有上下文的 `EADDRINUSE`，非 Windows 的双实例会互相 `unlink` 对方的 socket。
+- 非 Windows 首次启动会创建 socket 父目录（`~/Library/Application Support/…`、`~/.local/share/…`），此前直接 `listen ENOENT`，macOS/Linux 上功能全不可用。
+- 大小写折叠只在 Windows 生效：Linux 上 `/home/u/Repo` 与 `/home/u/repo` 不再共用一个通道（此前第二个窗口会抢走 socket，工具在错误的工作区执行）。
+- 连接错误只在启动阶段 reject；监听成功后的运行期错误改为记日志，不再被已 settle 的 Promise 静默吞掉。
+- 超长行缓冲按字节判定。此前 `setEncoding` 后按 UTF-16 码元计数，8 MB 承诺在 CJK/emoji 下缩水到 1/3。
+- 背压判定不再把大帧误判为「客户端不读」：`socket.write()` 对任何大帧都返回 `false`，此前 9 MB 响应会被直接断开（客户端收到 0 字节）。现在只有 15 秒内等不到 `drain` 才判定停读并断开。
+- `start()` 与 `stop()` 交叉调用不再泄漏监听：`stop()` 会先等 `start()` 收尾。此前 stop-during-start 会留下孤儿 listener，之后任何 `start()` 都报「已有实例在监听」。
+- 每个连接的排队请求上限 1024，超出回 `-32603`（`too many queued requests`），避免慢消费方无限排队。
+
+### 修复 — 传输层（HTTP）
+
+- 早期拒绝（400/401/403/404/405/413）改为**排空请求体**而不是关闭连接。此前未读字节留在 keep-alive socket 上，客户端在同一连接发的下一个请求永远挂死；改成关闭连接又会让 413 在大请求下被读成重置（表现为 flaky）。
+- 请求体超过 8 MB 回 413 且必定有响应。此前 `req.destroy()` 之后等 `end` 永不触发，请求直接挂死。
+- `Origin` 存在但未配置 token 时回 403：任意网页不能借浏览器驱动本地工具（工具集里包含 `execute_command`）。
+- CORS 只回显具体 `Origin` 并带 `Vary: Origin`，不再发 `*`。
+- 401 带 `WWW-Authenticate`，405 带 `Allow`，GET 与其他方法行为一致（此前 GET 有提示、其它方法空响应）。
+- 路径按 `URL.pathname` 比较，`/mcp?session=…` 不再 404。
+- 请求体 JSON 解析失败回 400 / `-32700`；分发异常回 500 但保留请求 id（此前回 `id: null`，客户端只能等到自己超时）。
+- `stop()` 关闭 keep-alive 空闲连接。Node 18 上 `server.close()` 会一直等它们，收不到回调。
+- 起停竞态与管道同样处理（`start()` 幂等，`stop()` 先等 `start()`），配置热更新期间不会并发起服。
+- 403 响应也带 CORS 头：缺少它们时浏览器只报一个不透明的 CORS 错误，属于本地请求的那句「设置 `vsab.http.token`」提示根本显示不出来。
+- 多根窗口可用新配置 `vsab.http.workspace` 指定 HTTP 传输服务哪个根（此前固定第一个根，且没有任何说明）。与管道不同，HTTP 只有一个根，其余根仍走管道。
+
+### 修复 — JSON-RPC
+
+- 通知永不回复，`id: null` 按通知处理。此前 `ping` 对 `id: null` 回结果、`logging/setLevel` 却不回，同一份语义自相矛盾。
+- 空 batch 回 `-32600`；batch 中的非对象项单独回 `-32600` 而不让整批崩掉；字符串 body 回 `-32700`，`null`/标量 body 回 `-32600`。
+- 内部错误保留请求 id。此前回 `id: null`，调用方永远 pending。
+- 协议版本白名单去掉未实现的 `2024-11-05`：它的 HTTP 传输是 SSE 双端点，本服务没有实现，声明支持会让老客户端协商成功后启动失败。
+- `notifications/cancelled` 现在真的取消：按 `client|id` 找到对应 `AbortController`，注册表在开始前/审批后/执行中检查 `signal`，`execute_command` 走进程树 kill。此前取消是空操作，命令与写盘照跑。
+- batch 中单项抛错只影响该项，其余响应照常返回。此前一个异常让整批响应全丢。
+
+### 修复 — CLI
+
+- 帧读取不再因空行或坏行永久失聪：跳过并继续。此前遇到非 `{` 开头的行直接 return 且保留坏缓冲，之后所有请求都被丢掉；stdin 缓冲超过 8 MB 会丢弃并告警。
+- 参数错误统一 `exit 2`：未知命令、`--workspace` 吞掉下一个 flag、`--json` 不是对象。此前这些情况打印 help 后 `exit 0`，坏配置看起来像成功。
+- 与扩展的通道异常关闭时打印明确原因并 `exit 1`；`doctor` / `list` 在服务器报错时 `exit 1` 并打印原因（此前仍是 `exit 0`）。
+- 带 `Content-Length` 的帧改为按状态机重组：头与空行被拆到两次写（`\r\n\r\n` 断开、只差最后一个换行、纯 `\n\n` 头）都能正确拼接。此前拆开的头被当坏行丢弃，body 还粘到下一条消息上，握手永久丢失。
+- 声明长度超过 8 MB 的帧直接丢弃并告警，不再为一个 `Content-Length: 100000000` 无限等待。
+
+### 修复 — 编辑与终端
+
+- `propose_edit` 在 diff 打开期间文档被改动时拒绝应用并提示重跑（版本快照比对）。
+- 同一文件的多个 spec 顺序累积计算，不再互相覆盖。
+- `startLine` / `endLine` 越界抛错而不是静默 clamp；`read_file_range` 的行号参数改为 `integer, minimum 1`。
+- 保存只保存本次编辑涉及的文件。此前 `saveAll` 会把工作区所有脏文档一起保存。
+- `execute_command` 的 `cwd` 做工作区边界检查；同一终端串行执行；新建终端等待 shell integration 最多 3 秒；超时按进程树 kill；保留 `ENOENT` / `EACCES` 等原始错误（此前只读 `code`/`killed`，错误全变成空输出）。
+- `read_file_range` 单次响应上限 1 MB，超出即截断并在 `note` 里说明、返回 `truncated: true`。此前一次请求可以把整个大文件塞进一条帧。
+- diff 审阅结束只关闭自己打开的那个 tab。此前无条件关活动编辑器，会关掉用户正在看的文件。
+
+### 修复 — 符号与诊断
+
+- 工作区外的绝对路径不再被拼成 `<root>/C:/other/x.ts`（`path.isAbsolute` 先行判断）。
+- `includeDeclaration: false` 按位置过滤声明，不再假设 LSP 把声明排在结果第一位。
+- 签名帮助的 `activeSignature` 越界不再抛 `TypeError`。
+- 诊断统计把每个被检查文件都计入 `filesChecked`（此前只数有诊断的文件，没有诊断时永远显示 0）。
+
+### 新增 — 回归测试
+
+- 管道：双实例拒绝、超大帧 `-32700`、大小写行为的平台差异。
+- HTTP：413、403、无 Origin 的正常请求、坏 JSON 400、拒绝后同一连接的下一个请求仍可用、keep-alive 复用。
+- 协议：不支持的版本回退、内部错误保留 id、通知不回复。
+- CLI：未知命令 `exit 2`、flag 不会被吞、`--json` 拒绝非对象、没有桥时 `doctor exit 1`、header 跨 chunk 重组的三种分片形态。
+- 管道新增：9 MB 单响应完整送达、stop-during-start 不留监听、batch 部分失败仍返回其余项、`read_file_range` 1 MB 截断。
+- HTTP 新增：403 仍带 CORS 头。
+
 ## 0.1.5
 
 ### 修复

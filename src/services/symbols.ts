@@ -1,3 +1,4 @@
+import * as path from "path";
 import * as vscode from "vscode";
 import { activeFolder, describeLocation, openDocument, readLinePreview, relPath, resolveFileUri, toPosition } from "./workspace";
 
@@ -69,8 +70,13 @@ export async function symbolInfo(opts: {
     } else if (kind === "signature") {
       const sigs = await vscode.commands.executeCommand<vscode.SignatureHelp | undefined>("vscode.executeSignatureHelpProvider", uri, pos);
       if (sigs && sigs.signatures.length) {
-        const active = sigs.signatures[sigs.activeSignature ?? 0];
-        result.signature = active.label + (active.documentation ? "\n" + (typeof active.documentation === "string" ? active.documentation : active.documentation.value) : "");
+        const index = Math.max(0, Math.min(sigs.signatures.length - 1, sigs.activeSignature ?? 0));
+        const active = sigs.signatures[index];
+        if (active) {
+          result.signature =
+            active.label +
+            (active.documentation ? "\n" + (typeof active.documentation === "string" ? active.documentation : active.documentation.value) : "");
+        }
       }
     }
   }
@@ -84,9 +90,12 @@ export async function symbolInfo(opts: {
 }
 
 function absOf(rel: string, fallback: vscode.Uri): string {
+  // relPath() keeps an absolute path when the file sits outside every folder, so
+  // concatenating it onto the folder root produced "<root>/C:/other/x.ts" and the
+  // preview silently came back empty.
+  if (path.isAbsolute(rel)) return rel;
   const folder = activeFolder();
-  if (!folder) return fallback.fsPath;
-  return rel === fallback.fsPath ? rel : folder.uri.fsPath + "/" + rel;
+  return folder ? path.join(folder.uri.fsPath, rel) : fallback.fsPath;
 }
 
 export async function references(opts: {
@@ -100,7 +109,13 @@ export async function references(opts: {
   const doc = await openDocument(uri);
   const pos = toPosition(doc, opts.line, opts.character);
   const hits = await locations("vscode.executeReferenceProvider", uri, pos);
-  const filtered = opts.includeDeclaration === false ? hits.slice(1) : hits;
+  // Dropping the first hit assumed the declaration is always listed first; LSP does
+  // not guarantee that order. Compare positions instead.
+  const here = relPath(uri, activeFolder());
+  const filtered =
+    opts.includeDeclaration === false
+      ? hits.filter((hit) => !(hit.file === here && hit.line === opts.line && hit.column === opts.character))
+      : hits;
   const max = Math.max(1, Math.min(500, opts.maxResults ?? 100));
   return { total: filtered.length, hits: filtered.slice(0, max) };
 }
@@ -217,6 +232,14 @@ export async function renameSymbol(opts: { file: string; line: number; character
   const folder = activeFolder();
   for (const [changedUri] of edit.entries()) files.add(relPath(changedUri, folder));
   const applied = await vscode.workspace.applyEdit(edit);
+  if (applied) {
+    // applyEdit only changes buffers; without this the rename looked successful
+    // while the files on disk still contained the old symbol.
+    for (const [changedUri] of edit.entries()) {
+      const changed = vscode.workspace.textDocuments.find((d) => d.uri.toString() === changedUri.toString());
+      if (changed && changed.isDirty) await changed.save();
+    }
+  }
   return {
     applied,
     filesChanged: [...files],

@@ -16,12 +16,22 @@ export interface JsonSchema {
   additionalProperties?: boolean;
 }
 
+export type ApprovalMode = "always" | "destructive-only" | "never";
+
 export interface ToolContext {
   workspaceFolder?: vscode.WorkspaceFolder;
   client: string;
+  /** How much the human wants to be asked before risky work. Read per call. */
+  approvalMode?: ApprovalMode;
   /** Ask the user to approve a dangerous action. Returns false when denied or unavailable. */
   requireApproval(reason: string): Promise<boolean>;
   log(message: string): void;
+  /**
+   * Aborted by notifications/cancelled. Long-running handlers must poll it:
+   * a cancel that only drops the response would still leave writes on disk and
+   * child processes running.
+   */
+  signal?: AbortSignal;
 }
 
 /** Any JSON-serialisable value a tool wants to return. */

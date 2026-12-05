@@ -34,7 +34,7 @@ export const runTools: ToolDefinition[] = [
       required: ["command"],
       additionalProperties: false,
     },
-    handler: async (args) => svc().execute(args as never),
+    handler: async (args, ctx) => svc().execute({ ...(args as never as { command: string }), signal: ctx.signal }),
   },
   {
     name: "get_terminal_output",

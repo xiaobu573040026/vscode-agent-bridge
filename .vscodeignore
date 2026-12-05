@@ -9,4 +9,5 @@ node_modules/**
 esbuild.mjs
 tsconfig.json
 *.vsix
+*.log
 .gitignore

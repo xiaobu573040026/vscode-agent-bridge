@@ -55,7 +55,7 @@ export const collaborateTools: ToolDefinition[] = [
       type: "object",
       properties: {
         file: { type: "string" },
-        lines: { type: "array", items: { type: "number" } },
+        lines: { type: "array", items: { type: "integer", minimum: 1 } },
         enabled: { type: "boolean", default: true },
       },
       required: ["file", "lines"],
@@ -121,11 +121,10 @@ export const collaborateTools: ToolDefinition[] = [
       required: ["command"],
       additionalProperties: false,
     },
-    handler: async (args, ctx) => {
-      const approved = await ctx.requireApproval("执行 VS Code 命令: " + args.command);
-      if (!approved) return { executed: false, reason: "denied by user" };
-      return executeVscodeCommand(args.command as string, args.args as unknown[] | undefined);
-    },
+    // Approval happens once, in the registry: this tool is flagged dangerous, so
+    // asking again here made the human confirm the same call twice and turned a
+    // rejected second prompt into a failure of an already-approved call.
+    handler: async (args) => executeVscodeCommand(args.command as string, args.args as unknown[] | undefined),
   },
   {
     name: "show_message",

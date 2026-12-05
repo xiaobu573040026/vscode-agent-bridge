@@ -6,9 +6,11 @@ const require = createRequire(import.meta.url);
 // Reuse the bundled CLI's own channel derivation so the test cannot drift from it.
 const cliPath = new URL("../dist/cli.js", import.meta.url).pathname.replace(/^\/+/, "");
 
-const WORKSPACE = "C:/mock-workspace";
+const WORKSPACE = process.platform === "win32" ? "C:/mock-workspace" : "/mock-workspace";
 const crypto = require("crypto");
-const key = WORKSPACE.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+// Mirror the implementation: case folding is Windows-only, Linux paths are case-sensitive.
+const normalized = WORKSPACE.replace(/\\/g, "/").replace(/\/+$/, "");
+const key = process.platform === "linux" ? normalized : normalized.toLowerCase();
 const hash = crypto.createHash("md5").update(key).digest("hex").slice(0, 8);
 const channel = process.platform === "win32" ? "\\\\.\\pipe\\vscode-agent-bridge-" + hash : key;
 
@@ -97,6 +99,38 @@ child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 4, method: "tools/list", 
 await new Promise((r) => setTimeout(r, 400));
 check("cli tolerates bare NDJSON on stdin", replies.length === 4 && replies[3].id === 4, JSON.stringify(replies[3]));
 
+// A header split across writes used to be discarded as a junk line, which lost the
+// handshake and glued its body onto the next message. All three shapes must work.
+// Frames go one at a time, as a real client writes them: two interleaved frames
+// would mean a header waiting for its blank line while the next frame starts,
+// which no MCP client does.
+const splitFrame = (obj, mode) =>
+  new Promise((done) => {
+    const s = JSON.stringify(obj);
+    const crlfHead = "Content-Length: " + Buffer.byteLength(s) + "\r\n\r\n";
+    const lfHead = "Content-Length: " + Buffer.byteLength(s) + "\n\n";
+    const [first, second] =
+      mode === "split-head"
+        ? [crlfHead.slice(0, 18), crlfHead.slice(18) + s]
+        : mode === "split-blank"
+          ? [crlfHead.slice(0, -1), crlfHead.slice(-1) + s]
+          : [lfHead.slice(0, 18), lfHead.slice(18) + s];
+    child.stdin.write(first);
+    setTimeout(() => {
+      child.stdin.write(second);
+      setTimeout(done, 120);
+    }, 80);
+  });
+await splitFrame({ jsonrpc: "2.0", id: 5, method: "tools/list", params: {} }, "split-head");
+await splitFrame({ jsonrpc: "2.0", id: 6, method: "ping", params: {} }, "split-blank");
+await splitFrame({ jsonrpc: "2.0", id: 7, method: "ping", params: {} }, "lf-head");
+await new Promise((r) => setTimeout(r, 500));
+check(
+  "cli reassembles a header split across writes",
+  [5, 6, 7].every((id) => replies.some((m) => m.id === id)),
+  JSON.stringify(replies.map((m) => m.id)),
+);
+
 child.kill();
 server.close();
 
@@ -115,5 +149,15 @@ check(
   !!(parsed && parsed.mcpServers && parsed.mcpServers.vsabtest && parsed.mcpServers.vsabtest.args.includes("mcp")),
   asJson.stdout.slice(0, 120),
 );
+// Argument errors must be loud: a silent help + exit 0 makes a broken client look fine.
+const unknownCommand = spawnSync(process.execPath, [cliPath, "nope"], { encoding: "utf8" });
+check("unknown command exits 2", unknownCommand.status === 2, String(unknownCommand.status));
+const swallowedFlag = spawnSync(process.execPath, [cliPath, "mcp", "--workspace", "--json", "{}"], { encoding: "utf8" });
+check("a flag is never swallowed as the workspace value", swallowedFlag.status === 2, String(swallowedFlag.status));
+const badJson = spawnSync(process.execPath, [cliPath, "mcp", "--json", "\"oops\"", "--workspace", WORKSPACE], { encoding: "utf8" });
+check("--json rejects non-object payloads", badJson.status === 2, String(badJson.status));
+const noBridge = spawnSync(process.execPath, [cliPath, "doctor", "--workspace", process.platform === "win32" ? "C:/no-such-workspace-xyz" : "/no-such-workspace-xyz"], { encoding: "utf8", timeout: 20000 });
+check("doctor exits 1 when no bridge answers", noBridge.status === 1, String(noBridge.status));
+
 console.log(failures === 0 ? "\nCLI CHECKS PASSED" : "\n" + failures + " CLI CHECK(S) FAILED");
 process.exit(failures === 0 ? 0 : 1);

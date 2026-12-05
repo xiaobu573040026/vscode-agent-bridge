@@ -70,13 +70,19 @@ export function validateObject(
   const out: Record<string, unknown> = {};
 
   for (const key of schema.required ?? []) {
-    if (input[key] === undefined) throw new ValidationError("missing required argument: " + key);
+    // A REQUIRED field sent as null must not reach the handler as null: it is a
+    // missing argument, not a value.
+    if (input[key] === undefined || input[key] === null) {
+      throw new ValidationError("missing required argument: " + key + (input[key] === null ? " (got null)" : ""));
+    }
   }
 
   for (const [key, propSchema] of Object.entries(props)) {
     const raw = input[key];
-    if (raw === undefined) {
-      if (propSchema.default !== undefined) out[key] = propSchema.default;
+    if (raw === undefined || raw === null) {
+      // null counts as "not provided" for optional fields: rejecting it breaks
+      // clients that serialise absent values as null.
+      if (propSchema.default !== undefined && raw === undefined) out[key] = propSchema.default;
       continue;
     }
     out[key] = validate(propSchema, raw, path + "." + key);

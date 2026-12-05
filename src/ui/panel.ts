@@ -125,6 +125,12 @@ function sw(kind, value, checked, extra){
 function render(){
   const s = STATE;
   if (!s) return;
+  // Repainting the whole body every 5s used to steal the caret from the port
+  // field mid-typing, so remember where it was and put it back.
+  const active = document.activeElement;
+  const focusId = active && active.id ? active.id : null;
+  const selStart = active && typeof active.selectionStart === "number" ? active.selectionStart : null;
+  const selEnd = active && typeof active.selectionEnd === "number" ? active.selectionEnd : null;
   el("sub").textContent = "v"+s.version+" · VS Code "+s.vscodeVersion+" · pid "+s.processId+" · up "+ago(Date.now()-s.uptimeMs);
   const st = s.running === "running" ? "<span class=\"pill on\">运行中</span>" : (s.running === "error" ? "<span class=\"pill err\">错误</span>" : "<span class=\"pill off\">已停止</span>");
   el("status").innerHTML = [
@@ -170,6 +176,15 @@ function render(){
   tb.innerHTML = (s.audit||[]).map(function(a){
     return "<tr><td class=\"mono\">"+new Date(a.at).toTimeString().slice(0,8)+"</td><td class=\"mono\">"+esc(a.client)+"</td><td class=\"mono\">"+esc(a.tool)+"</td><td class=\"mono\">"+a.durationMs+"ms</td><td class=\""+(a.ok?"ok":"bad")+"\">"+(a.ok?"ok":"fail")+"</td></tr>";
   }).join("") || "<tr><td colspan=\"5\" class=\"muted\">暂无调用</td></tr>";
+  if (focusId) {
+    const again = el(focusId);
+    if (again) {
+      again.focus();
+      if (selStart !== null && typeof again.setSelectionRange === "function") {
+        try { again.setSelectionRange(selStart, selEnd === null ? selStart : selEnd); } catch (_) {}
+      }
+    }
+  }
 }
 document.addEventListener("change", function(e){
   const t = e.target;
@@ -188,9 +203,17 @@ document.addEventListener("click", function(e){
   else if (t.id === "btn-settings") vscode.postMessage({type:"openConfig"});
   else if (t.id === "btn-clearAudit") vscode.postMessage({type:"clearAudit"});
 });
+let LAST = "";
 window.addEventListener("message", function(e){
   const m = e.data;
-  if (m && m.type === "state") { STATE = m.payload; render(); }
+  if (m && m.type === "state") {
+    // Skip repaints when nothing changed; the 5s poll mostly reports the same snapshot.
+    const sig = JSON.stringify(m.payload);
+    if (sig === LAST) return;
+    LAST = sig;
+    STATE = m.payload;
+    render();
+  }
 });
 vscode.postMessage({type:"ready"});
 </script>
@@ -200,10 +223,18 @@ vscode.postMessage({type:"ready"});
 
 export class ControlPanel {
   static show(existing: ControlPanel | undefined, host: PanelHost): ControlPanel {
-    if (existing) {
-      existing.refresh();
-      existing.panel.reveal();
-      return existing;
+    // A closed panel must never be revealed again: VS Code throws "Webview is
+    // disposed" and the panel stays broken until the window reloads.
+    if (existing && !existing.disposed) {
+      try {
+        existing.refresh();
+        existing.panel.reveal();
+        return existing;
+      } catch {
+        // The old webview is unrecoverable; dispose it so its 5s refresh timer
+        // does not keep posting into a dead panel while we build a new one.
+        existing.dispose();
+      }
     }
     return new ControlPanel(host);
   }
@@ -211,6 +242,7 @@ export class ControlPanel {
   private panel: vscode.WebviewPanel;
   private disposables: vscode.Disposable[] = [];
   private timer?: ReturnType<typeof setInterval>;
+  private disposed = false;
 
   private constructor(private host: PanelHost) {
     this.panel = vscode.window.createWebviewPanel("vsab.control", "Agent Bridge", vscode.ViewColumn.Active, {
@@ -235,6 +267,7 @@ export class ControlPanel {
 
     this.panel.onDidDispose(
       () => {
+        this.disposed = true;
         if (this.timer) clearInterval(this.timer);
         for (const d of this.disposables) d.dispose();
         this.disposables = [];
@@ -244,8 +277,19 @@ export class ControlPanel {
     );
   }
 
+  dispose(): void {
+    this.panel.dispose();
+  }
+
   refresh(): void {
-    if (!this.panel) return;
-    void this.panel.webview.postMessage({ type: "state", payload: this.host.getState() });
+    if (this.disposed) return;
+    try {
+      const posted = this.panel.webview.postMessage({ type: "state", payload: this.host.getState() });
+      // A webview that is going away rejects the post; never let it become an
+      // unhandled rejection in the extension host.
+      if (posted && typeof posted.then === "function") void posted.then(undefined, () => undefined);
+    } catch {
+      this.disposed = true;
+    }
   }
 }

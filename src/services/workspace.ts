@@ -1,5 +1,6 @@
 import * as path from "path";
 import * as vscode from "vscode";
+import { requestFolder } from "../core/request-scope";
 
 export class PathError extends Error {
   constructor(message: string) {
@@ -17,6 +18,11 @@ export function workspaceOnly(): boolean {
 }
 
 export function activeFolder(): vscode.WorkspaceFolder | undefined {
+  // A request that arrived over a specific root's pipe owns that root. Without
+  // this, every service silently used the focused editor's folder, so a client
+  // wired to root B wrote into root A.
+  const bound = requestFolder.getStore();
+  if (bound) return bound;
   const editor = vscode.window.activeTextEditor;
   if (editor) {
     const folder = vscode.workspace.getWorkspaceFolder(editor.document.uri);

@@ -6,6 +6,7 @@ import { bindTerminalService } from "../src/tools/run";
 import { TerminalService } from "../src/services/terminal";
 import { PipeServer } from "../src/transport/pipe";
 import { pipePath } from "../src/transport/pipe-name";
+import { HttpServer } from "../src/transport/http";
 import type { ToolContext, ToolGroup } from "../src/core/types";
 import * as mock from "vscode";
 
@@ -46,9 +47,11 @@ class Client {
   private pending = new Map<number, (v: unknown) => void>();
   private nextId = 1;
 
+  constructor(private channelName: string = channel) {}
+
   connect(): Promise<void> {
     return new Promise((resolve, reject) => {
-      const socket = net.createConnection(channel, () => resolve());
+      const socket = net.createConnection(this.channelName, () => resolve());
       socket.on("error", reject);
       socket.setEncoding("utf8");
       socket.on("data", (chunk: string) => {
@@ -169,18 +172,290 @@ async function main(): Promise<void> {
     result?: { isError?: boolean; content?: Array<{ text?: string }> };
   };
   check("missing required argument is rejected", badArgs.result?.isError === true && (badArgs.result?.content?.[0]?.text ?? "").includes("required"), JSON.stringify(badArgs).slice(0, 200));
+  const nullArgs = (await client.request("tools/call", { name: "get_symbol_info", arguments: { file: null, line: 1 } })) as {
+    result?: { isError?: boolean; content?: Array<{ text?: string }> };
+  };
+  check(
+    "a required argument sent as null is rejected too",
+    nullArgs.result?.isError === true && (nullArgs.result?.content?.[0]?.text ?? "").includes("null"),
+    JSON.stringify(nullArgs).slice(0, 200),
+  );
 
   const escape = (await client.request("tools/call", { name: "read_file_range", arguments: { file: "C:/windows/win.ini" } })) as {
     result?: { isError?: boolean; content?: Array<{ text?: string }> };
   };
   check("workspaceOn-only guard allows absolute path when disabled", escape.result !== undefined);
 
+  // A protocol version we do not implement must not be echoed back verbatim.
+  const initOld = (await client.request("initialize", { protocolVersion: "1999-01-01" })) as { result?: { protocolVersion?: string } };
+  check("initialize falls back to a supported protocol version", initOld.result?.protocolVersion === "2025-06-18", JSON.stringify(initOld));
+
+  // An internal error must carry the request id, otherwise the caller waits forever.
+  const throwChannel = "\\\\.\\pipe\\vsab-smoke-throw-" + process.pid;
+  const throwingHost = {
+    registry: { call: () => { throw new Error("boom"); }, listTools: () => [], enabled: () => [], all: () => [] },
+    groups: () => groups,
+    makeContext: () => ({ client: "t", requireApproval: async () => true, log: () => {} }),
+  } as unknown as typeof host;
+  const throwServer = new PipeServer(throwChannel, throwingHost, () => {});
+  await throwServer.start();
+  const throwClient = new Client(throwChannel);
+  await throwClient.connect();
+  const boom = (await throwClient.request("tools/call", { name: "x" })) as { id?: number; error?: { code?: number } };
+  check("internal error keeps the request id", boom.id === 1 && boom.error?.code === -32603, JSON.stringify(boom));
+  throwClient.close();
+  await throwServer.stop();
+
   const stats = store.statsSnapshot();
   check("store recorded calls", Object.keys(stats).length >= 5 && store.totalCalls() >= 6, JSON.stringify(stats).slice(0, 200));
 
   const pipeName = pipePath(ROOT);
   check("pipe path is stable for same workspace", pipeName === pipePath(ROOT + "/"), pipeName);
-  check("pipe path ignores case and separators", pipePath("c:\\mock-workspace") === pipePath("C:/MOCK-WORKSPACE"), pipePath("c:\\mock-workspace"));
+  check("pipe path ignores separators", pipePath("c:/mock-workspace/") === pipePath("C:/mock-workspace"), pipePath("c:/mock-workspace/"));
+  // Case folding is a Windows-only concern: on Linux /home/u/Repo and /home/u/repo
+  // are different folders and must not share a channel.
+  check(
+    process.platform === "linux" ? "pipe path keeps case on a case-sensitive file system" : "pipe path folds case on Windows",
+    process.platform === "linux"
+      ? pipePath("/mock-workspace/Repo") !== pipePath("/mock-workspace/repo")
+      : pipePath("c:\\mock-workspace") === pipePath("C:/MOCK-WORKSPACE"),
+    process.platform + " " + pipePath("c:\\mock-workspace") + " " + pipePath("C:/MOCK-WORKSPACE"),
+  );
+
+  // A second bridge for the same folder must refuse to start instead of stealing
+  // the channel from the live one.
+  const duplicate = new PipeServer(channel, host, () => {});
+  let duplicateError = "";
+  try {
+    await duplicate.start();
+  } catch (err) {
+    duplicateError = (err as Error).message;
+  }
+  await duplicate.stop().catch(() => undefined);
+  check("pipe refuses a second instance on a live channel", duplicateError.includes("another bridge instance is already listening"), duplicateError || "no error");
+
+  // A frame larger than the buffer cap must be answered and dropped, not buffered
+  // forever (that used to grow memory without bound and wedge the connection).
+  const raw = await new Promise<net.Socket>((resolve, reject) => {
+    const socket = net.connect(channel, () => resolve(socket));
+    socket.once("error", reject);
+  });
+  const oversizedFrame = JSON.stringify({ jsonrpc: "2.0", id: 31, method: "ping", params: { pad: "x".repeat(8 * 1024 * 1024 + 16) } });
+  const rawReply = await new Promise<string>((resolve) => {
+    let text = "";
+    raw.setEncoding("utf8");
+    const settle = () => resolve(text);
+    raw.on("data", (chunk: string) => {
+      text += chunk;
+      if (text.includes("\n")) settle();
+    });
+    raw.on("close", settle);
+    raw.on("error", settle);
+    setTimeout(settle, 5000).unref();
+    raw.write(oversizedFrame + "\n");
+  });
+  raw.destroy();
+  check("pipe rejects an oversized frame with -32700", rawReply.includes("-32700"), rawReply.slice(0, 120) || "no reply");
+
+  // HTTP transport: oversize bodies must answer instead of hanging, and a
+  // browser origin without a token must be refused (local tools are dangerous).
+  const nodeHttp = await import("http");
+  const httpServer = new HttpServer({ port: 0 }, host, () => {});
+  await httpServer.start();
+  const port = httpServer.port;
+  const post = (
+    body: string,
+    headers: Record<string, string> = {},
+    keepAlive = true,
+    target = port,
+  ): Promise<{ status: number; body: string; headers: Record<string, string | string[] | undefined> }> =>
+    new Promise((resolve) => {
+      // A hanging request must fail the assertion, not freeze the suite.
+      const timer = setTimeout(() => finish({ status: -1, body: "client timed out after 5000ms", headers: {} }), 5000);
+      let done = false;
+      const finish = (value: { status: number; body: string; headers: Record<string, string | string[] | undefined> }) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve(value);
+      };
+      const req = nodeHttp.request(
+        {
+          host: "127.0.0.1",
+          port: target,
+          path: "/mcp",
+          method: "POST",
+          agent: keepAlive ? undefined : new nodeHttp.Agent({ keepAlive: false }),
+          headers: { "content-type": "application/json", ...headers },
+        },
+        (res) => {
+          let data = "";
+          res.setEncoding("utf8");
+          res.on("data", (c: string) => (data += c));
+          res.on("end", () => finish({ status: res.statusCode ?? 0, body: data, headers: res.headers }));
+        },
+      );
+      req.on("error", (err) => finish({ status: 0, body: err.message, headers: {} }));
+      req.end(body);
+    });
+
+  const oversized = await post(JSON.stringify({ jsonrpc: "2.0", id: 9, method: "ping", params: { pad: "x".repeat(9 * 1024 * 1024) } }));
+  check("http answers oversize bodies with 413", oversized.status === 413, oversized.status + " " + oversized.body.slice(0, 120));
+  const malformed = await post("{not json", {}, false);
+  check("http answers malformed JSON with 400", malformed.status === 400 && malformed.body.includes("-32700"), malformed.status + " " + malformed.body.slice(0, 120));
+  const crossOrigin = await post(JSON.stringify({ jsonrpc: "2.0", id: 10, method: "ping" }), { origin: "https://evil.example" });
+  check("http refuses cross-origin calls without a token", crossOrigin.status === 403, crossOrigin.status + " " + crossOrigin.body.slice(0, 120));
+  // Without the header the browser reports only an opaque CORS failure and the
+  // "set vsab.http.token" hint never reaches the human.
+  check(
+    "http refused cross-origin call still carries CORS headers",
+    crossOrigin.headers["access-control-allow-origin"] === "https://evil.example",
+    JSON.stringify(crossOrigin.headers),
+  );
+  const plainPing = await post(JSON.stringify({ jsonrpc: "2.0", id: 11, method: "ping" }), {}, false);
+  check("http serves non-browser clients", plainPing.status === 200 && plainPing.body.includes("result"), plainPing.status + " " + plainPing.body.slice(0, 120));
+
+  // Regression: a refused request used to leave unread bytes on the socket, so the
+  // NEXT request a keep-alive client sent on that very socket hung forever.
+  const agent = new nodeHttp.Agent({ keepAlive: true, maxSockets: 1 });
+  const withAgent = (body: string, headers: Record<string, string>) =>
+    new Promise<{ status: number; body: string }>((resolve) => {
+      const timer = setTimeout(() => resolve({ status: -1, body: "client timed out after 5000ms" }), 5000);
+      const req = nodeHttp.request(
+        { host: "127.0.0.1", port, path: "/mcp", method: "POST", agent, headers: { "content-type": "application/json", ...headers } },
+        (res) => {
+          let data = "";
+          res.setEncoding("utf8");
+          res.on("data", (chunk: string) => (data += chunk));
+          res.on("end", () => {
+            clearTimeout(timer);
+            resolve({ status: res.statusCode ?? 0, body: data });
+          });
+        },
+      );
+      req.on("error", (err) => {
+        clearTimeout(timer);
+        resolve({ status: 0, body: err.message });
+      });
+      req.end(body);
+    });
+  const refused = await withAgent(JSON.stringify({ jsonrpc: "2.0", id: 20, method: "ping" }), { origin: "https://evil.example" });
+  const afterRefusal = await withAgent(JSON.stringify({ jsonrpc: "2.0", id: 21, method: "ping" }), {});
+  const reused = await withAgent(JSON.stringify({ jsonrpc: "2.0", id: 22, method: "ping" }), {});
+  agent.destroy();
+  check("http stays usable after a refused request", refused.status === 403 && afterRefusal.status === 200, refused.status + "/" + afterRefusal.status + " " + afterRefusal.body.slice(0, 120));
+  check("http keeps keep-alive sessions working", reused.status === 200 && reused.body.includes("result"), reused.status + " " + reused.body.slice(0, 120));
+  await httpServer.stop();
+
+  // A configured token is the one way a browser page may reach the tools.
+  const secured = new HttpServer({ port: 0, token: "s3cret" }, host, () => {});
+  await secured.start();
+  const unauth = await post(JSON.stringify({ jsonrpc: "2.0", id: 30, method: "ping" }), {}, false, secured.port);
+  const authed = await post(JSON.stringify({ jsonrpc: "2.0", id: 31, method: "ping" }), { authorization: "Bearer s3cret" }, false, secured.port);
+  await secured.stop();
+  check("http demands a token when one is configured", unauth.status === 401, unauth.status + " " + unauth.body.slice(0, 120));
+  check("http accepts the configured token", authed.status === 200 && authed.body.includes("result"), authed.status + " " + authed.body.slice(0, 120));
+
+  // An internal error must still carry the id, otherwise the caller waits for its
+  // own timeout instead of failing fast.
+  const throwingHttp = new HttpServer({ port: 0 }, throwingHost, () => {});
+  await throwingHttp.start();
+  const failed = await post(
+    JSON.stringify({ jsonrpc: "2.0", id: 40, method: "tools/call", params: { name: "x", arguments: {} } }),
+    {},
+    false,
+    throwingHttp.port,
+  );
+  await throwingHttp.stop();
+  check("http keeps the request id on internal errors", failed.status >= 400 && failed.body.includes('"id":40'), failed.status + " " + failed.body.slice(0, 120));
+
+  // A single response above the write-buffer threshold must still be delivered:
+  // it used to be read as "the client stopped reading" and the channel was cut.
+  const bigChannel = "\\\\.\\pipe\\vsab-smoke-big-" + process.pid;
+  const bigHost = {
+    registry: {
+      call: async () => ({ text: "y".repeat(9 * 1024 * 1024), isError: false }),
+      listTools: () => [],
+      enabled: () => [],
+      all: () => [],
+    },
+    groups: () => groups,
+    makeContext: () => ({ client: "big", requireApproval: async () => true, log: () => {} }),
+  } as unknown as typeof host;
+  const bigServer = new PipeServer(bigChannel, bigHost, () => {});
+  await bigServer.start();
+  const bigClient = new Client(bigChannel);
+  await bigClient.connect();
+  const big = (await bigClient.request("tools/call", { name: "big" })) as { result?: { content?: Array<{ text?: string }> } };
+  const bigText = big.result?.content?.[0]?.text ?? "";
+  check("pipe delivers a 9MB response instead of dropping the client", bigText.length === 9 * 1024 * 1024, "got " + bigText.length);
+  bigClient.close();
+  await bigServer.stop();
+
+  // stop() arriving while start() is still pending used to leave an orphan
+  // listener, which then blocked every later start for this folder.
+  const raceChannel = "\\\\.\\pipe\\vsab-smoke-race-" + process.pid;
+  const racer = new PipeServer(raceChannel, host, () => {});
+  const racing = racer.start();
+  const stopping = racer.stop();
+  await Promise.allSettled([racing, stopping]);
+  const afterRace = new PipeServer(raceChannel, host, () => {});
+  let raceError = "";
+  try {
+    await afterRace.start();
+  } catch (err) {
+    raceError = (err as Error).message;
+  }
+  await afterRace.stop().catch(() => undefined);
+  check("stop during start leaves no orphan listener", raceError === "", raceError || "ok");
+
+  // One throwing entry must not take the valid responses of the same batch down.
+  const batchChannel = "\\\\.\\pipe\\vsab-smoke-batch-" + process.pid;
+  const batchServer = new PipeServer(batchChannel, throwingHost, () => {});
+  await batchServer.start();
+  const batchReply = await new Promise<string>((resolve) => {
+    let text = "";
+    const socket = net.connect(batchChannel, () => {
+      socket.write(
+        JSON.stringify([
+          { jsonrpc: "2.0", id: 1, method: "ping" },
+          { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "x" } },
+          { jsonrpc: "2.0", id: 3, method: "ping" },
+        ]) + "\n",
+      );
+    });
+    socket.setEncoding("utf8");
+    const settle = () => resolve(text);
+    socket.on("data", (chunk: string) => {
+      text += chunk;
+      if (text.includes("\n")) settle();
+    });
+    socket.on("close", settle);
+    socket.on("error", settle);
+    setTimeout(settle, 5000).unref();
+  });
+  let batchIds: unknown[] = [];
+  try {
+    batchIds = (JSON.parse(batchReply.split("\n")[0]) as Array<{ id?: unknown }>).map((m) => m.id);
+  } catch {
+    /* reported below */
+  }
+  await batchServer.stop().catch(() => undefined);
+  check("a failing batch entry keeps the other responses", [1, 2, 3].every((id) => batchIds.includes(id)), JSON.stringify(batchIds));
+
+  // read_file_range must cap one response; an unbounded read could exceed any
+  // frame budget and (before the fix) cut the whole channel.
+  (mock as unknown as { __writeMockFile(p: string, t: string): void }).__writeMockFile(ROOT + "/big.txt", "z".repeat(1200 * 1024));
+  const capped = (await client.request("tools/call", { name: "read_file_range", arguments: { file: "big.txt" } })) as {
+    result?: { content?: Array<{ text?: string }> };
+  };
+  let cappedParsed: { truncated?: boolean; note?: string } = {};
+  try {
+    cappedParsed = JSON.parse(capped.result?.content?.[0]?.text ?? "{}") as { truncated?: boolean };
+  } catch {
+    /* reported below */
+  }
+  check("read_file_range caps one response at 1MB", cappedParsed.truncated === true, JSON.stringify(cappedParsed).slice(0, 160));
 
   client.close();
   await server.stop();

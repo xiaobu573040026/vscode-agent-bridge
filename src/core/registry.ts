@@ -1,3 +1,4 @@
+import { requestFolder } from "./request-scope";
 import { validateObject } from "./schema";
 import type { Store } from "./store";
 import type { ToolCallResult, ToolContext, ToolDefinition, ToolGroup, ToolPayload } from "./types";
@@ -98,12 +99,36 @@ export class ToolRegistry {
     }
 
     try {
-      const payload = await def.handler(args, ctx);
-      return this.finish(name, ctx, started, true, toText(payload));
+      if (ctx.signal?.aborted) {
+        return this.finish(name, ctx, started, false, "tool " + name + " was cancelled before it started");
+      }
+      if (!(await this.approved(def, args, ctx))) {
+        return this.finish(name, ctx, started, false, "tool " + name + " was denied by the user");
+      }
+      if (ctx.signal?.aborted) {
+        return this.finish(name, ctx, started, false, "tool " + name + " was cancelled while awaiting approval");
+      }
+      // Bind the request to its folder so services resolve relative paths against
+      // the root this client is connected to, not the focused editor's root.
+      const payload = await requestFolder.run(ctx.workspaceFolder, () => def.handler(args, ctx));
+      return this.finish(name, ctx, started, true, toText(payload), undefined, summarizeArgs(args));
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       return this.finish(name, ctx, started, false, "tool " + name + " failed: " + message, message);
     }
+  }
+
+  /**
+   * The registry, not individual handlers, enforces the approval policy: a tool
+   * flagged dangerous must never reach its handler unconfirmed. "always" also
+   * gates every mutating group; "never" is an explicit opt-out.
+   */
+  private async approved(def: ToolDefinition, args: Record<string, unknown>, ctx: ToolContext): Promise<boolean> {
+    const mode = ctx.approvalMode ?? "destructive-only";
+    if (mode === "never") return true;
+    const gated = mode === "always" ? def.dangerous || def.group === "edit" || def.group === "run" : def.dangerous;
+    if (!gated) return true;
+    return ctx.requireApproval(def.name + " " + summarizeArgs(args));
   }
 
   private finish(
@@ -113,6 +138,7 @@ export class ToolRegistry {
     ok: boolean,
     text: string,
     error?: string,
+    summary?: string,
   ): ToolCallResult {
     const durationMs = Date.now() - started;
     this.store.record({
@@ -121,7 +147,8 @@ export class ToolRegistry {
       tool: name,
       ok,
       durationMs,
-      summary: ok ? text.slice(0, 200) : summarizeArgs({ error: error ?? text }),
+      // Audit the request, never the file content the tool happened to read.
+      summary: summary ?? (ok ? text.slice(0, 200) : summarizeArgs({ error: error ?? text })),
       error,
     });
     return { ok, text, isError: !ok, durationMs };

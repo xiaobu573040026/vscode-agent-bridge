@@ -41,7 +41,7 @@ VSCode Agent Bridge 是一个 VS Code 扩展。它把编辑器内部那些**智�
 ### 1. 安装
 
 ```bash
-code --install-extension vscode-agent-bridge-0.1.5.vsix --force
+code --install-extension vscode-agent-bridge-0.1.6.vsix --force
 ```
 
 扩展在 VS Code 启动后自动激活（`onStartupFinished`），并按当前工作区创建一个命名管道通道。
@@ -69,7 +69,7 @@ node "<扩展目录>/dist/cli.js" config --format json --workspace .            
     "vsab": {
       "command": "node",
       "args": [
-        "C:/Users/you/.vscode/extensions/vsab.vscode-agent-bridge-0.1.5/dist/cli.js",
+        "C:/Users/you/.vscode/extensions/vsab.vscode-agent-bridge-0.1.6/dist/cli.js",
         "mcp",
         "--workspace",
         "C:/absolute/path/to/workspace"
@@ -116,7 +116,7 @@ node dist/cli.js call read_file_range --json '{"file":"src/index.ts","startLine"
     transport: stdio
     command: node
     args:
-      - C:/Users/you/.vscode/extensions/vsab.vscode-agent-bridge-0.1.5/dist/cli.js
+      - C:/Users/you/.vscode/extensions/vsab.vscode-agent-bridge-0.1.6/dist/cli.js
       - mcp
       - --workspace
       - C:/absolute/path/to/workspace

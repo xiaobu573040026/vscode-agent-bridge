@@ -34,7 +34,7 @@ export interface DiagnosticsResult {
 
 function git(root: string, args: string[]): Promise<string> {
   return new Promise((resolve) => {
-    execFile("git", args, { cwd: root, timeout: 8000, windowsHide: true }, (err, stdout) => {
+    execFile("git", ["-c", "core.quotePath=false", ...args], { cwd: root, timeout: 8000, windowsHide: true }, (err, stdout) => {
       resolve(err ? "" : stdout);
     });
   });
@@ -54,6 +54,35 @@ export async function changedFiles(root: string): Promise<string[]> {
     files.push(path.resolve(root, p));
   }
   return files;
+}
+
+/**
+ * VS Code only computes diagnostics for documents a language service has opened.
+ * Asking about a file nobody opened returned an empty list, which an agent reads
+ * as "this file is clean" - a false negative rather than a missing feature.
+ */
+async function diagnoseUnopened(uri: vscode.Uri): Promise<readonly vscode.Diagnostic[]> {
+  const open = vscode.workspace.textDocuments.some((d) => d.uri.toString() === uri.toString());
+  if (open) return [];
+  let sub: vscode.Disposable | undefined;
+  const settled = new Promise<void>((resolve) => {
+    const timer = setTimeout(() => resolve(), 1000);
+    sub = vscode.languages.onDidChangeDiagnostics((e: vscode.DiagnosticChangeEvent) => {
+      if (e.uris.some((u) => u.toString() === uri.toString())) {
+        clearTimeout(timer);
+        resolve();
+      }
+    });
+  });
+  try {
+    await vscode.workspace.openTextDocument(uri);
+    await settled;
+  } catch {
+    return [];
+  } finally {
+    sub?.dispose();
+  }
+  return vscode.languages.getDiagnostics(uri);
 }
 
 export async function collectDiagnostics(opts: {
@@ -108,15 +137,18 @@ export async function collectDiagnostics(opts: {
 
   if (targetUris) {
     for (const uri of targetUris) {
-      const list = vscode.languages.getDiagnostics(uri);
-      if (list.length) filesChecked += 1;
+      // filesChecked counts files inspected, not files that happened to have
+      // diagnostics; the old version under-reported clean files.
+      filesChecked += 1;
+      let list: readonly vscode.Diagnostic[] = vscode.languages.getDiagnostics(uri);
+      if (!list.length) list = await diagnoseUnopened(uri);
       push(uri, list);
     }
   } else {
     for (const [uri, list] of vscode.languages.getDiagnostics()) {
       if (uri.scheme === "untitled" && !opts.includeUntitled) continue;
       if (folder && vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath !== folder.uri.fsPath) continue;
-      if (list.length) filesChecked += 1;
+      filesChecked += 1;
       push(uri, list);
     }
   }
