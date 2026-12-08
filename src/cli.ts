@@ -7,14 +7,37 @@
  *   vscode-agent-bridge call   <tool> --json '<args>' [--workspace <path>]
  *   vscode-agent-bridge list   [--workspace <path>]
  *   vscode-agent-bridge doctor [--workspace <path>]
+ *
+ * The `mcp` command answers the handshake and `tools/list` itself, and starts VS
+ * Code on demand when a tool actually needs the editor. It used to connect once
+ * at startup and exit(1) when the channel was missing, which made every
+ * mcp__vscode__* tool vanish from the client while VS Code was closed.
  */
-import * as net from "net";
 import * as path from "path";
+import { Backend } from "./transport/backend";
 import { pipePath } from "./transport/pipe-name";
-import { SERVER_VERSION } from "./transport/rpc";
+import { PROTOCOL_VERSION, SERVER_NAME, SERVER_VERSION, SUPPORTED_PROTOCOL_VERSIONS } from "./transport/rpc";
+import { catalogToolsList, parseGroups } from "./tools/catalog-shape";
+import type { CatalogEntry } from "./tools/catalog-shape";
+import type { EnsureOptions, SpawnMode } from "./transport/launch";
+import type { ToolGroup } from "./core/types";
+
+/**
+ * Build-time snapshot of the registry, injected by esbuild as a JSON literal.
+ * `typeof` guards it so a plain `tsc` build (or a stale define) degrades to an
+ * empty catalog instead of throwing a ReferenceError at runtime.
+ */
+declare const __VSAB_CATALOG__: CatalogEntry[] | undefined;
 
 /** Refuse unbounded growth when a client never sends a newline. */
 const MAX_STDIN_BUFFER = 8 * 1024 * 1024;
+/**
+ * Must stay below the MCP host's toolCallTimeoutMs (the shipped profile uses
+ * 120000) so a stuck call comes back as an isError result the model can read
+ * instead of being killed silently by the client.
+ */
+const BACKEND_TIMEOUT_MS = 110_000;
+const PROBE_TIMEOUT_MS = 60_000;
 const COMMANDS = ["mcp", "call", "list", "doctor", "config"] as const;
 
 interface Options {
@@ -26,6 +49,13 @@ interface Options {
   format: "yaml" | "json";
   /** MCP server 名，决定工具前缀（默认 vscode → mcp__vscode__*）。 */
   serverName: string;
+  /** 何时自动拉起 VS Code。默认 on-demand：只在真正要用编辑器时启动。 */
+  spawn: SpawnMode;
+  spawnTimeoutMs: number;
+  /** --reuse-window 会替换用户当前窗口内容，默认关闭。 */
+  reuseWindow: boolean;
+  /** 离线清单暴露哪些工具组；默认与扩展默认一致。 */
+  groups?: ToolGroup[];
 }
 
 function usageError(message: string): never {
@@ -42,7 +72,16 @@ function flagValue(argv: string[], i: number, flag: string): string {
 }
 
 function parseArgs(argv: string[]): Options {
-  const opts: Options = { command: "help", workspace: process.cwd(), args: {}, format: "yaml", serverName: "vscode" };
+  const opts: Options = {
+    command: "help",
+    workspace: process.cwd(),
+    args: {},
+    format: "yaml",
+    serverName: "vscode",
+    spawn: "on-demand",
+    spawnTimeoutMs: 90_000,
+    reuseWindow: false,
+  };
   const rest: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -70,6 +109,27 @@ function parseArgs(argv: string[]): Options {
       opts.format = value;
     } else if (a === "--server-name") {
       opts.serverName = flagValue(argv, ++i, a);
+    } else if (a === "--spawn") {
+      const value = flagValue(argv, ++i, a);
+      if (value !== "never" && value !== "on-demand" && value !== "always") {
+        usageError("invalid --spawn: " + value + " (expected never, on-demand or always)");
+      }
+      opts.spawn = value;
+    } else if (a === "--no-spawn") {
+      opts.spawn = "never";
+    } else if (a === "--spawn-timeout") {
+      const raw = flagValue(argv, ++i, a);
+      const ms = Number(raw);
+      if (!Number.isFinite(ms) || ms < 0 || ms > 600_000) usageError("invalid --spawn-timeout: " + raw + " (milliseconds, 0-600000)");
+      opts.spawnTimeoutMs = ms;
+    } else if (a === "--reuse-window") {
+      opts.reuseWindow = true;
+    } else if (a === "--groups") {
+      try {
+        opts.groups = parseGroups(flagValue(argv, ++i, a));
+      } catch (err) {
+        usageError((err as Error).message);
+      }
     } else if (a === "--version" || a === "-v") {
       console.log(SERVER_VERSION);
       process.exit(0);
@@ -106,42 +166,22 @@ function help(): void {
     "                                                            print a ready-to-paste client entry",
     "                                                            (yaml = DSH profile bridge row, json = mcpServers)",
     "",
+    "Editor startup:",
+    "  --spawn on-demand   (default) answer the handshake and tools/list locally, and",
+    "                      launch VS Code on this folder the first time a tool needs it",
+    "  --spawn always      also warm the editor up right after initialize",
+    "  --spawn never       never launch anything; the bridge stays offline instead",
+    "  --no-spawn          same as --spawn never",
+    "  --spawn-timeout <ms>  how long to wait for the channel after launching (default 90000;",
+    "                      a cold start measured 70-110s on Windows)",
+    "  --reuse-window      reuse the focused VS Code window instead of opening a new one",
+    "",
+    "  --groups sense,edit,run,collaborate   which groups the offline tool list exposes",
+    "                                        (default: sense,edit,run)",
+    "",
     "The workspace defaults to the current directory. It must match the folder that is open in VS Code,",
     "because the channel name is derived from the folder path.",
   ].join("\n"));
-}
-
-function connect(channel: string): Promise<net.Socket> {
-  return new Promise((resolve, reject) => {
-    const socket = net.createConnection(channel);
-    const onError = (err: Error) => {
-      socket.destroy();
-      reject(new Error(
-        "cannot reach VS Code at " + channel + ": " + err.message + "\n" +
-        "Checklist: the window is open, the extension is enabled, and --workspace matches that folder.",
-      ));
-    };
-    socket.once("error", onError);
-    socket.once("connect", () => {
-      socket.off("error", onError);
-      resolve(socket);
-    });
-  });
-}
-
-/** Split a stream into NDJSON lines. */
-function lineReader(onLine: (line: string) => void): (chunk: string) => void {
-  let buffer = "";
-  return (chunk: string) => {
-    buffer += chunk;
-    let i = buffer.indexOf("\n");
-    while (i >= 0) {
-      const line = buffer.slice(0, i).trim();
-      buffer = buffer.slice(i + 1);
-      if (line) onLine(line);
-      i = buffer.indexOf("\n");
-    }
-  };
 }
 
 /**
@@ -225,77 +265,211 @@ function writeFrame(message: string): void {
   process.stdout.write(message + "\n");
 }
 
-async function runMcp(opts: Options): Promise<void> {
-  const channel = pipePath(path.resolve(opts.workspace));
-  const socket = await connect(channel);
-  socket.setEncoding("utf8");
-  socket.on("data", lineReader((line) => writeFrame(line)));
-
-  let stdinEnded = false;
-  socket.on("close", () => {
-    if (!stdinEnded) {
-      // The client did not hang up; VS Code did. Exit non-zero so the MCP host
-      // reconnects instead of believing the bridge shut down cleanly.
-      console.error("[vsab] channel closed while stdin is still open (VS Code window closed or extension stopped)");
-      process.exit(1);
-    }
-    process.exit(0);
-  });
-  socket.on("error", (err) => {
-    console.error("[vsab] channel error: " + err.message);
-    process.exit(1);
-  });
-
-  const push = frameReader(
-    (json) => socket.write(json + "\n"),
-    (line) => console.error("[vsab] ignoring unparsable input line: " + line.slice(0, 120)),
-  );
-  process.stdin.on("data", (chunk: Buffer) => push(chunk));
-  process.stdin.on("end", () => {
-    stdinEnded = true;
-    socket.end();
-  });
+function okFrame(id: unknown, result: unknown): Record<string, unknown> {
+  return { jsonrpc: "2.0", id: id ?? null, result };
 }
 
-async function rpcOnce(opts: Options, method: string, params: Record<string, unknown>): Promise<unknown> {
-  const channel = pipePath(path.resolve(opts.workspace));
-  const socket = await connect(channel);
-  socket.setEncoding("utf8");
-  const id = 1;
-  try {
-    return await new Promise<unknown>((resolve, reject) => {
-      let settled = false;
-      let timer: NodeJS.Timeout;
-      const finish = (act: () => void) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        act();
-      };
-      timer = setTimeout(
-        () => finish(() => reject(new Error("timed out after 60000ms waiting for " + method + " on " + channel))),
-        60000,
-      );
-      socket.on("data", lineReader((line) => {
+function errorFrame(id: unknown, code: number, message: string): Record<string, unknown> {
+  return { jsonrpc: "2.0", id: id ?? null, error: { code, message } };
+}
+
+/** A failed tool call as a result, not a protocol error: the model can read it. */
+function toolErrorFrame(id: unknown, text: string): Record<string, unknown> {
+  return okFrame(id, { content: [{ type: "text", text }], isError: true });
+}
+
+function initializeResult(params: Record<string, unknown>): Record<string, unknown> {
+  // Echo a revision only when it is one this bridge implements. The offline
+  // answer must be byte-compatible with the extension's, or a client that
+  // renegotiates on reconnect would see two different servers.
+  const requested = typeof params.protocolVersion === "string" ? params.protocolVersion : "";
+  const negotiated = SUPPORTED_PROTOCOL_VERSIONS.includes(requested) ? requested : PROTOCOL_VERSION;
+  return {
+    protocolVersion: negotiated,
+    capabilities: { tools: { listChanged: false } },
+    serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
+    instructions:
+      "VS Code semantic backend. Prefer get_diagnostics over running a compiler, get_symbol_info over reading whole files, " +
+      "and propose_edit over blind writes when a human is watching. " +
+      "When VS Code is closed, tool calls start it on this folder automatically (unless --spawn never).",
+  };
+}
+
+function offlineCatalog(groups?: ToolGroup[]): Array<Record<string, unknown>> {
+  const entries = typeof __VSAB_CATALOG__ === "undefined" || !Array.isArray(__VSAB_CATALOG__) ? [] : __VSAB_CATALOG__;
+  if (!entries.length) {
+    console.error("[vsab] no build-time tool catalog available; tools/list is empty until VS Code answers");
+    return [];
+  }
+  return catalogToolsList(entries, groups);
+}
+
+function ensureOptions(opts: Options): EnsureOptions {
+  return {
+    spawnMode: opts.spawn,
+    timeoutMs: opts.spawnTimeoutMs,
+    reuseWindow: opts.reuseWindow,
+    log: (msg) => console.error(msg),
+  };
+}
+
+interface RpcResponse {
+  result?: unknown;
+  error?: { code?: number; message?: string };
+}
+
+/**
+ * The `mcp` command: a local JSON-RPC front end that forwards to the editor.
+ *
+ * Splitting the two roles is what makes the on-demand start possible — the
+ * handshake never depends on the editor being open, so the client always gets a
+ * tool list and only pays the launch cost when it actually uses a tool.
+ */
+async function runMcp(opts: Options): Promise<void> {
+  const workspace = path.resolve(opts.workspace);
+  const channel = pipePath(workspace);
+  const backend = new Backend(channel, workspace, ensureOptions(opts));
+  let warmedUp = false;
+
+  const warmUp = (): void => {
+    if (warmedUp) return;
+    warmedUp = true;
+    void backend
+      .ensure()
+      .then((outcome) => {
+        if (outcome.state === "spawned") console.error("[vsab] VS Code started for " + workspace);
+      })
+      .catch((err: Error) => console.error("[vsab] " + err.message));
+  };
+
+  const forward = async (id: unknown, method: string, params: Record<string, unknown>, asTool: boolean): Promise<Record<string, unknown>> => {
+    try {
+      const response: RpcResponse = await backend.request(String(id ?? ""), method, params, BACKEND_TIMEOUT_MS);
+      if (response.error) {
+        const message = response.error.message ?? "backend error";
+        return asTool ? toolErrorFrame(id, message) : errorFrame(id, response.error.code ?? -32603, message);
+      }
+      return okFrame(id, response.result);
+    } catch (err) {
+      const message = (err as Error).message;
+      return asTool ? toolErrorFrame(id, "vsab: " + message) : errorFrame(id, -32603, message);
+    }
+  };
+
+  const handle = async (item: unknown): Promise<unknown> => {
+    if (typeof item !== "object" || item === null || Array.isArray(item)) {
+      return errorFrame(null, -32600, "invalid request: expected an object");
+    }
+    const message = item as { id?: unknown; method?: unknown; params?: unknown };
+    const id = message.id;
+    const answer = id !== undefined && id !== null;
+    const method = typeof message.method === "string" ? message.method : "";
+    const params = (typeof message.params === "object" && message.params !== null ? message.params : {}) as Record<string, unknown>;
+
+    if (!method) return answer ? errorFrame(id, -32600, "invalid request: missing method") : undefined;
+
+    switch (method) {
+      case "initialize":
+        if (opts.spawn === "always") warmUp();
+        return answer ? okFrame(id, initializeResult(params)) : undefined;
+
+      case "notifications/initialized":
+        return undefined;
+
+      case "notifications/cancelled":
+        // Pass it on so the extension aborts real work instead of only dropping
+        // the response; the pending forward is settled by the backend itself.
+        backend.notify(method, params);
+        return undefined;
+
+      case "ping":
+        if (backend.connected) return answer ? forward(id, method, params, false) : undefined;
+        return answer ? okFrame(id, {}) : undefined;
+
+      case "tools/list":
+        // The live editor wins (it knows the user's group settings); the
+        // build-time catalog keeps the client's tool list populated when VS Code
+        // is closed, so it never sees an empty menu and drops the server.
+        if (await backend.tryConnect()) return answer ? forward(id, method, params, false) : undefined;
+        return answer ? okFrame(id, { tools: offlineCatalog(opts.groups) }) : undefined;
+
+      case "tools/call": {
+        // This is the only place that pays for launching the editor.
         try {
-          const msg = JSON.parse(line) as { id?: number };
-          if (msg.id === id) finish(() => resolve(msg));
-        } catch {
-          /* not our response */
+          const outcome = await backend.ensure();
+          if (outcome.state === "spawned") console.error("[vsab] VS Code started for " + workspace);
+        } catch (err) {
+          return answer ? toolErrorFrame(id, "vsab: " + (err as Error).message) : undefined;
         }
-      }));
-      // Without these, a reset surfaces as an unhandled 'error' event (EPIPE)
-      // and a clean FIN leaves the process printing "timed out" 60s later.
-      socket.on("error", (err) => finish(() => reject(new Error("channel error: " + err.message))));
-      socket.on("close", () =>
-        finish(() => reject(new Error("channel closed before " + method + " answered (is the VS Code window still open on this folder?)"))),
-      );
-      socket.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n", (err) => {
-        if (err) finish(() => reject(err));
-      });
-    });
+        return answer ? forward(id, method, params, true) : undefined;
+      }
+
+      default:
+        if (backend.connected) return answer ? forward(id, method, params, false) : undefined;
+        return answer ? errorFrame(id, -32601, "method not found: " + method) : undefined;
+    }
+  };
+
+  /** One stdin frame may be a single message or a batch. */
+  const dispatch = async (json: string): Promise<void> => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(json);
+    } catch (err) {
+      writeFrame(JSON.stringify(errorFrame(null, -32700, "parse error: " + (err as Error).message)));
+      return;
+    }
+    if (Array.isArray(parsed)) {
+      if (!parsed.length) {
+        writeFrame(JSON.stringify(errorFrame(null, -32600, "invalid request: empty batch")));
+        return;
+      }
+      // One bad entry must not lose the other answers in the batch.
+      const responses: unknown[] = [];
+      for (const entry of parsed) {
+        const response = await handle(entry);
+        if (response !== undefined) responses.push(response);
+      }
+      if (responses.length) writeFrame(JSON.stringify(responses));
+      return;
+    }
+    const response = await handle(parsed);
+    if (response !== undefined) writeFrame(JSON.stringify(response));
+  };
+
+  const push = frameReader(
+    (json) => {
+      // Frames are handled concurrently so a slow tool call cannot block the
+      // handshake or a cancellation, which is what a serial queue would do.
+      void dispatch(json);
+    },
+    (line) => console.error("[vsab] ignoring unparsable input line: " + line.slice(0, 120)),
+  );
+
+  process.stdin.on("data", (chunk: Buffer) => push(chunk));
+  process.stdin.on("end", () => {
+    backend.dispose();
+    process.exit(0);
+  });
+
+  const shutdown = (): void => {
+    backend.dispose();
+    process.exit(0);
+  };
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
+}
+
+/** Connect (launching VS Code when allowed) and issue one request. */
+async function rpcOnce(opts: Options, method: string, params: Record<string, unknown>, timeoutMs = PROBE_TIMEOUT_MS): Promise<RpcResponse> {
+  const workspace = path.resolve(opts.workspace);
+  const backend = new Backend(pipePath(workspace), workspace, ensureOptions(opts));
+  try {
+    const outcome = await backend.ensure();
+    if (outcome.state === "spawned") console.error("[vsab] VS Code started: " + outcome.command);
+    return await backend.request(1, method, params, timeoutMs);
   } finally {
-    socket.destroy();
+    backend.dispose();
   }
 }
 
@@ -312,7 +486,7 @@ function yamlScalar(value: string): string {
 function printConfig(opts: Options): void {
   const cliPath = path.resolve(__filename);
   const workspace = path.resolve(opts.workspace);
-  const args = [cliPath, "mcp", "--workspace", workspace];
+  const args = [cliPath, "mcp", "--workspace", workspace, "--spawn", opts.spawn];
   if (opts.format === "json") {
     console.log(JSON.stringify({ mcpServers: { [opts.serverName]: { command: process.execPath, args } } }, null, 2));
   } else {
@@ -334,7 +508,7 @@ function printConfig(opts: Options): void {
     ].join("\n"));
   }
   console.error("[vsab] channel " + pipePath(workspace));
-  console.error("[vsab] tools will show up as mcp__" + opts.serverName + "__<ToolName>; the VS Code window must stay open on this folder.");
+  console.error("[vsab] tools will show up as mcp__" + opts.serverName + "__<ToolName>; VS Code is started on this folder when a tool first needs it (--spawn " + opts.spawn + ").");
 }
 
 interface RpcFailure {
@@ -368,7 +542,8 @@ async function main(): Promise<void> {
     const channel = pipePath(path.resolve(opts.workspace));
     console.log("workspace : " + path.resolve(opts.workspace));
     console.log("channel   : " + channel);
-    const init = await rpcOnce(opts, "initialize", { protocolVersion: "2025-06-18", clientInfo: { name: "vsab-cli", version: SERVER_VERSION } });
+    console.log("spawn     : " + opts.spawn + (opts.spawn === "never" ? "" : " (timeout " + opts.spawnTimeoutMs + "ms)"));
+    const init = await rpcOnce(opts, "initialize", { protocolVersion: PROTOCOL_VERSION, clientInfo: { name: "vsab-cli", version: SERVER_VERSION } });
     checkFailure("initialize", init);
     const info = (init as { result?: { serverInfo?: { name?: string; version?: string } } }).result?.serverInfo;
     console.log("server    : " + (info ? JSON.stringify(info) : "none (the endpoint answered without serverInfo)"));
@@ -390,7 +565,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  const res = (await rpcOnce(opts, "tools/call", { name: opts.tool, arguments: opts.args })) as {
+  const res = (await rpcOnce(opts, "tools/call", { name: opts.tool, arguments: opts.args }, BACKEND_TIMEOUT_MS)) as {
     result?: { content?: Array<{ text?: string }>; isError?: boolean };
     error?: { message?: string };
   };
