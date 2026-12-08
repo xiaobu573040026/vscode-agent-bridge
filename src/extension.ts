@@ -1,7 +1,7 @@
 import * as path from "path";
 import * as vscode from "vscode";
 import { Store } from "./core/store";
-import { ToolRegistry } from "./core/registry";
+import { DEFAULT_RESULT_BUDGET, ToolRegistry } from "./core/registry";
 import type { ToolContext, ToolGroup } from "./core/types";
 import { allTools } from "./tools/index";
 import { bindTerminalService } from "./tools/run";
@@ -310,12 +310,23 @@ export function clientConfigs(): Record<string, string> {
   };
 }
 
+/**
+ * Character budget and hard-gate opt-out are settings, read on activation and on
+ * change. They live outside the per-call context because they are policy about
+ * the response channel itself, not about one request.
+ */
+function applyLimits(): void {
+  registry.setResultBudget(config().get<number>("limits.maxResultChars", DEFAULT_RESULT_BUDGET));
+  registry.setDangerousCommandBypass(config().get<boolean>("security.allowDangerousCommands", false));
+}
+
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   extensionRoot = context.extensionUri.fsPath;
   output = vscode.window.createOutputChannel("智能体桥");
   store = new Store(config().get<number>("audit.maxEntries", 500));
   registry = new ToolRegistry(store);
   registry.register(...allTools);
+  applyLimits();
   terminalService = new TerminalService();
   bindTerminalService(terminalService);
 
@@ -354,6 +365,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         e.affectsConfiguration("vsab.transport") ||
         e.affectsConfiguration("vsab.http");
       registry.setDisabled(config().get<string[]>("disabledTools", []));
+      applyLimits();
       if (needsRestart) void startServers();
       panel?.refresh();
       updateStatus();

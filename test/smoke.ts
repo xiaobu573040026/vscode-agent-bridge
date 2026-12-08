@@ -1,6 +1,6 @@
 import * as net from "net";
 import { Store } from "../src/core/store";
-import { ToolRegistry } from "../src/core/registry";
+import { ToolRegistry, clipResult, dangerousCommandReason } from "../src/core/registry";
 import { allTools } from "../src/tools/index";
 import { bindTerminalService } from "../src/tools/run";
 import { TerminalService } from "../src/services/terminal";
@@ -98,6 +98,13 @@ class Client {
 }
 
 async function main(): Promise<void> {
+  const clipped = clipResult("A".repeat(50000), 40000);
+  check("clipResult keeps a head and a tail and says how much it dropped", clipped.length < 50000 && clipped.includes("已截断") && clipped.includes("不要重跑"), "len=" + clipped.length);
+  check("clipResult leaves a short result untouched", clipResult("small", 40000) === "small");
+  const blockedCommands = ["rm -rf /tmp/x", "format C:", "git push --force origin main", "taskkill /f /pid 1", "Remove-Item -Recurse -Force C:\\x", "adb shell rm -rf /sdcard/x", "dd if=/dev/zero of=/dev/sda"];
+  check("dangerous commands are recognised", blockedCommands.every((c) => !!dangerousCommandReason(c)), blockedCommands.map((c) => c + "=>" + (dangerousCommandReason(c) ?? "MISSED")).join(" | "));
+  const safeCommands = ["git status", "npm run build", "rm -rf build", "format-doc.ts", "dotnet test"];
+  check("ordinary commands are not hard-gated", safeCommands.every((c) => !dangerousCommandReason(c)), safeCommands.filter((c) => dangerousCommandReason(c)).join(","));
   console.log("pipe channel: " + channel);
   const server = new PipeServer(channel, host, (m) => console.log("  [server] " + m));
   await server.start();
@@ -117,7 +124,9 @@ async function main(): Promise<void> {
   const list = (await client.request("tools/list")) as { result?: { tools?: Array<{ name: string; inputSchema: { type?: string } }> } };
   const tools = list.result?.tools ?? [];
   const names = tools.map((t) => t.name);
-  check("tools/list returns every registered tool", tools.length === allTools.length && allTools.length === 25, "got " + tools.length + " expected " + allTools.length);
+  // Bump this when a tool is added: it is the cheap guard against a tool that is
+  // written but never registered in allTools.
+  check("tools/list returns every registered tool", tools.length === allTools.length && allTools.length === 33, "got " + tools.length + " expected " + allTools.length);
   check("all tools expose object inputSchema", tools.every((t) => t.inputSchema.type === "object"));
   check("expected tool names present", ["get_diagnostics", "get_symbol_info", "propose_edit", "execute_command", "debug_start"].every((n) => names.includes(n)), names.join(","));
 

@@ -1,13 +1,18 @@
 import * as vscode from "vscode";
 import { buildWorkspaceEdit, diskChangedOutside, diskDrift, formatDocument, prepareEdits, revertFile, reviewEdit, staleEdits } from "../services/edit";
 import type { PreparedEdit } from "../services/edit";
+import { codeActions } from "../services/codeactions";
+import { createFile, renameFile } from "../services/files";
 import { openFiles } from "../services/nav";
 import { renameSymbol } from "../services/symbols";
 import { relPath, resolveFileUri } from "../services/workspace";
 import type { ToolDefinition } from "../core/types";
 
 /** Upper bound for one read_file_range response, so a frame can never be huge. */
-const MAX_READ_BYTES = 1024 * 1024;
+// Kept in step with the registry result budget (40000 chars): a single read that
+// returns more than the budget would be replaced wholesale by the truncation
+// object, so the read caps itself first and keeps the content.
+const MAX_READ_BYTES = 36000;
 
 /** Write each prepared file to disk and report what actually landed. */
 async function savePrepared(prepared: PreparedEdit[]): Promise<{ savedFiles: string[]; saveErrors: string[] }> {
@@ -285,5 +290,88 @@ export const editTools: ToolDefinition[] = [
         content: lines.join("\n"),
       };
     },
+  },
+  {
+    name: "create_file",
+    group: "edit",
+    title: "新建文件",
+    description:
+      "新建文件并写入内容（父目录自动创建），建完在编辑器里打开。" +
+      "默认拒绝覆盖已存在的文件：要整文件覆盖传 overwrite:true；改已有文件请用 apply_edit（有 diff 审阅、可撤销）。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        file: { type: "string", description: "文件路径（工作区相对或绝对）。" },
+        content: { type: "string", description: "文件内容，默认空文件。" },
+        overwrite: { type: "boolean", description: "允许覆盖已存在文件，默认 false。", default: false },
+      },
+      required: ["file"],
+      additionalProperties: false,
+    },
+    handler: async (args) =>
+      createFile({
+        file: args.file as string,
+        content: args.content as string | undefined,
+        overwrite: args.overwrite as boolean | undefined,
+      }),
+  },
+  {
+    name: "rename_file",
+    group: "edit",
+    title: "重命名/移动文件",
+    description:
+      "在磁盘上重命名或移动文件（可跨目录），已打开的编辑器缓冲跟着走。" +
+      "import/引用不会自动改写——那是 LSP 符号重命名的事，按符号改请用 rename_symbol。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        file: { type: "string", description: "现有文件路径。" },
+        to: { type: "string", description: "新路径（可含目录）。" },
+        overwrite: { type: "boolean", description: "允许覆盖目标文件，默认 false。", default: false },
+      },
+      required: ["file", "to"],
+      additionalProperties: false,
+    },
+    handler: async (args) =>
+      renameFile({
+        file: args.file as string,
+        to: args.to as string,
+        overwrite: args.overwrite as boolean | undefined,
+      }),
+  },
+  {
+    name: "code_actions",
+    group: "edit",
+    title: "快速修复 / 源码动作",
+    description:
+      "列出某位置可用的 code action（快速修复、source.organizeImports、source.fixAll），并可应用其中一个。" +
+      "补 import、修类型错误这类改动应由 provider 生成，不要凭记忆手写 import。" +
+      "例：kind=\"source.organizeImports\" 整理导入；apply:true 应用首选动作；title 精确指定某一条。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        file: { type: "string", description: "文件路径。" },
+        line: { type: "number", description: "行号（1 起，默认 1）。", default: 1 },
+        character: { type: "number", description: "列号（1 起，默认 1）。", default: 1 },
+        endLine: { type: "number", description: "范围结束行（可选，默认与 line 同）。" },
+        endCharacter: { type: "number", description: "范围结束列（可选）。" },
+        kind: { type: "string", description: "只取某类动作：quickfix / source.organizeImports / source.fixAll。" },
+        apply: { type: "boolean", description: "true 时应用首选动作（isPreferred），没有首选则取第一条。" },
+        title: { type: "string", description: "按 title 精确应用某一条动作。" },
+      },
+      required: ["file"],
+      additionalProperties: false,
+    },
+    handler: async (args) =>
+      codeActions({
+        file: args.file as string,
+        line: args.line as number | undefined,
+        character: args.character as number | undefined,
+        endLine: args.endLine as number | undefined,
+        endCharacter: args.endCharacter as number | undefined,
+        kind: args.kind as string | undefined,
+        apply: args.apply as boolean | undefined,
+        title: args.title as string | undefined,
+      }),
   },
 ];

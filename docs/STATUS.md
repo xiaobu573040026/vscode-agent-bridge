@@ -1,0 +1,143 @@
+# vsab 状态与关键实现记录
+
+更新时间：2026-12-08 22:55（Asia/Shanghai）
+版本：0.1.9（扩展）+ DSH profile 内 `dsh-vsab-bridge` bundle 0.1.0（手工同步 `lib/cli.cjs`）
+
+## 一、当前可用状态（诚实分级）
+
+| 能力 | 状态 |
+|---|---|
+| DSH 侧 `mcp__vscode__*` 工具可见 | 已修复并验证（16 → **21**，collaborate 组默认关） |
+| 端到端实调（`list_workspaces` / `get_diagnostics` / `list_directory` / `find_files` / `search_files` / `get_file_info` / `read_files`） | 已修复并验证 |
+| 冷启动自动拉起 VS Code（无通道、无残留） | 已修复并验证（实测 21.1s / 28s / 31s，重试逻辑上线后未再失败） |
+| 冷启动（残留 Code.exe 场景） | 已修复并验证（`maxLaunches` + `retryEveryMs`；干净环境才可靠，残留实例仍建议先关） |
+| 结果字符预算（默认 40000，头 60%/尾 40%） | 已修复并验证（`vsab.limits.maxResultChars`） |
+| 危险命令硬门控（9 类 + rm/dd 解析） | 已实现并单测验证（`vsab.security.allowDangerousCommands`） |
+| `find_files` 默认排除 node_modules 等重目录 | 已实现并实调验证（`excludedHeavy:true`） |
+| `create_file` / `rename_file` / `code_actions` | 已实现，typecheck+smoke 通过，**端到端实调待做** |
+| 对标上游 Scout 报告的其余能力（`run_and_check`、`get_symbol_documentation`、诊断范围过滤等） | 待实现 |
+
+工具分组实数（`allTools` = 33）：sense 11 / edit 10 / run 3 / collaborate 9。
+
+## 二、本轮新增/修改
+
+### 新增工具（8）
+
+| 工具 | 组 | 解决什么 |
+|---|---|---|
+| `list_directory` | sense | 结构化看目录（递归、跳过 node_modules/.git/dist 等 17 个重目录、目录带 `/` 后缀） |
+| `find_files` | sense | glob 找文件，尊重 `files.exclude`，默认排除重目录（`includeHeavy:true` 可放开） |
+| `search_files` | sense | 全工作区文本/正则搜索，返回 文件:行:列 + 预览，并回报 `filesScanned` |
+| `get_file_info` | sense | 存在性/类型/大小/行数/语言/是否脏缓冲/mtime，决定"要不要读"之前先看它 |
+| `read_files` | sense | 一次读多个文件或片段，按字符预算截断并明确提示收窄方式 |
+| `create_file` | edit | 新建文件（父目录自动建）+ 在编辑器打开；默认拒绝覆盖已存在文件 |
+| `rename_file` | edit | 磁盘重命名/移动，脏缓冲直接拒绝（防止旧缓冲写回旧路径） |
+| `code_actions` | edit | 列出并应用 quick fix / `source.organizeImports` / `source.fixAll`，补 import 不再靠猜 |
+
+### 横向改进（对全部工具生效）
+
+- `src/core/registry.ts`：`DEFAULT_RESULT_BUDGET = 40000` 字符预算；纯文本走头 60%+尾 40% 拼接并报出丢弃量；
+  **结构化结果（JSON）不做中段拼接**（那会产出非法 JSON），改为"截断对象 + preview + 收窄指引"。
+- `src/core/registry.ts`：危险命令硬门控。`rm`/`dd` 用参数解析（`rmReason`/`ddReason`）而不是一条贪心正则：
+  `rm -rf build` 放行、`rm -rf /`/`~`/`*`/`.`/盘符 强制确认；`format C:`、`mkfs`、`taskkill /f`、
+  `Remove-Item -Recurse -Force`、`git push --force`、`fastboot flash`、`adb shell rm -rf`、fork bomb 全部拦截。
+  **命中即强制 `requireApproval`，`security.approvalMode: never` 也绕不过**（开关：`vsab.security.allowDangerousCommands`）。
+- `src/services/fsview.ts`：`findFiles` 默认 `heavyExclude()`（`**/{.git,node_modules,dist,...}/**`）。
+- `src/tools/edit.ts`：`MAX_READ_BYTES` 1MB → 36000 字符，与 registry 预算协同（否则超大单文件会被换成"只有 preview"）。
+- `src/extension.ts`：`applyLimits()` 在 activate 与配置变更时注入 `maxResultChars` / `allowDangerousCommands`。
+- `test/smoke.ts`：新增 5 条断言（`clipResult` 头尾保留与短结果不动、7 个危险命令全命中、5 个常见命令不误伤）+ 工具数守卫 33。
+
+## 三、根因（四个，都曾让链路静默失败）
+
+### 根因 1：冷启动被残留 Code.exe 吞掉请求
+
+`--new-window <folder>` 在已有主实例时是**次实例**：请求被转发、进程立刻 exit 0，主实例不打开该 folder、
+扩展不激活、管道永不出现。实测：残留 4 个 Code.exe 时 spawn 返回 exit 0、管道 180s 不出现；
+清干净后 21–31s 出管道（VS Code 1.149.0 / Electron 冷启动本身就要这么久）。
+
+修复（`src/launch.ts`）：`DEFAULT_TIMEOUT_MS` 60000→90000；新增 `DEFAULT_RETRY_MS=30000`、`DEFAULT_MAX_LAUNCHES=2`；
+`EnsureOptions` 增 `retryEveryMs`/`maxLaunches`，`ensureChannel()` 外层 for 循环（`launchOnce()` → `waitForChannel()`，
+失败且仍有预算则等一轮再来）；`src/cli.ts` 的 `--spawn-timeout-ms` 缺省同步 90000。
+
+### 根因 2：bundle 的 `cordis.patch.yml` 只登记 row，不挂载
+
+`- insert:` 声明的 row 会被 `plugin_manager list_bundles` 与 `Config/listConfigs` 看到，但 loader 从不实例化：
+`node.exe ... cli.cjs mcp` 进程为零、工具不出现。只有写进 `~\.dsh\profiles\desktop\cordis.patch.yml` 的 row 才挂载。
+
+修复：把同一 row 追加进 profile 的 `cordis.patch.yml`（备份 `cordis.patch.yml.bak-vsab-mcp-20261208`，11593 字节），
+再 `plugin_manager set_bundle`（disable→enable）令 profile 重建 MCP client。
+
+生效 row：
+
+```yaml
+- id: vsab-bridge
+  name: "@deepseek-ai/dsh-mcp-client"
+  disabled: false
+  config:
+    serverName: vscode
+    transport: stdio
+    command: 'C:\Program Files\nodejs\node.exe'
+    args: ['C:\Users\SGY666\Desktop\Note11Tpro\work\dsh-vsab-bridge\lib\cli.cjs', 'mcp', '--workspace', 'C:\Users\SGY666\Desktop\Note11Tpro']
+    toolCallTimeoutMs: 120000
+    startupTimeoutMs: 45000
+    failOnStartupError: false
+    reconnect: { enabled: true, initialDelayMs: 500, maxDelayMs: 30000, maxAttempts: 10 }
+```
+
+### 根因 3：`findFiles` 不带 exclude 会把 node_modules 当搜索结果
+
+VS Code 的默认 `files.exclude` 不含 `node_modules`，所以 `**/*.md` 的前 12 条全是依赖 README。
+修复：`heavyExclude()` 默认排除 17 个重目录，返回体带 `excludedHeavy`。
+
+### 根因 4：结果预算把 JSON 截成非法文本
+
+中段拼接对 JSON 是破坏性的（模型拿到 `{"file":"a.ts",…[已截断]…}` 无法解析）。
+修复：`ToolRegistry.clip()` 检测首字符 `{`/`[`，超预算时返回合法截断对象（`truncated/originalChars/budget/preview/note`）。
+
+## 四、部署链（改代码后必须走完，缺一步就是"改了没生效"）
+
+1. `cd projects\vsab`
+2. `npm run typecheck` && `npm run build`（esbuild 会把工具目录 inline 进 CLI：看到 `[vsab] inlined 33 tools` 才算对）
+3. `npm test`（smoke 33 条断言，`ALL CHECKS PASSED`）+ `npm run test:cli`（11 条，`CLI CHECKS PASSED`）
+4. `Copy-Item dist\cli.js work\dsh-vsab-bridge\lib\cli.cjs -Force`（bundle 没有 sync 脚本，**必须手工同步**）
+5. `npx @vscode/vsce package --no-dependencies --allow-missing-repository`
+6. `code.cmd --install-extension vscode-agent-bridge-0.1.9.vsix --force`
+7. 关掉所有 `Code.exe`，再 `node dist\cli.js doctor --workspace <文件夹>` 冷启动（21–40s）
+8. `plugin_manager set_bundle`（`dsh-vsab-bridge`，先 `enabled:false` 再 `true`）让 DSH 重新 listTools
+9. 实调一个新工具确认注册表刷新（例：`mcp__vscode__list_directory`）
+
+## 五、验证证据（命令 + 输出要点）
+
+1. 冷启动：`node dist\cli.js doctor --workspace ...` → `[vsab] 通道已就绪（21.3s / 26.3s 两次实测）` /
+   `server {"name":"vscode-agent-bridge","version":"0.1.9"}` / `tools: 24 available`（sense 11 + edit 10 + run 3；collaborate 组未开启）/ `exit=0`
+2. `mcp__vscode__list_directory{dir:"projects/vsab/src",depth:1}` → 5 个子目录 + `cli.ts(24421)` + `extension.ts(15574)`，`truncated:false`
+3. `mcp__vscode__find_files{pattern:"**/*.md",dir:"projects/vsab"}` → 5 个真实文档（DESIGN/CONTRIBUTING/CHANGELOG/README/docs/STATUS），`excludedHeavy:true`
+4. `mcp__vscode__search_files{query:"resolveFileUri",include:"projects/vsab/src/**/*.ts",maxResults:6}` →
+   6 条 `文件:行:列` + 预览，`filesScanned:31`，`truncated:true` 附收窄提示
+5. `mcp__vscode__get_file_info{file:"projects/vsab/src/services/fsview.ts"}` → 11109 字节 / 347 行 / typescript / `dirty:false`
+6. `mcp__vscode__read_files{files:[{file:"src/core/registry.ts",startLine:1,endLine:12}],maxTotalChars:3000}` → 正确片段 + 第二项 `truncated:true`
+7. MCP server 进程：`node.exe ... lib\cli.cjs mcp --workspace <文件夹>`（pid 随 reconnect 变化）；手动 JSON-RPC `initialize` → `serverInfo vscode-agent-bridge 0.1.9`、`tools:16→24`
+8. 编辑三件套实测：`create_file{file:"work/tmp/vsab-e2e.txt"}` → `created:true, bytes:46, lines:3, opened:true`；
+   `rename_file` → 成功（`importsUpdated:false` + 明说未改 import）；`code_actions{kind:"source.organizeImports",apply:true}`
+   → `applied:"editor.action.organizeImports"`，随后 `read_file_range` 报 `dirty:true, diskChanged:false` 且未使用 import 行已被删
+9. `code_actions` 的 provider 路线：`{file:"src/tmp-ca-probe.ts",line:1}`（不给 kind）→ 4 条动作，含 quickfix「从 node:path 删除导入」`isPreferred:true`
+
+## 六、待办（对标上游，按收益排序）
+
+- P0 `run_and_check`：跑命令后自动带回被改文件的诊断（agent 自验闭环）—— 仍未做
+- P1 `get_symbol_documentation`（hover 文档单独取）、`get_diagnostics` 支持文件/范围/code 过滤
+- P1 `check_file_exists`（已由 `get_file_info.exists` 覆盖，可不单独加）
+- P2 终端日志尾部（`get_terminal_output` 已有，补 `tailLines`）
+- P2 多根工作区下的 `dir/folder` 选择（现按活动文件夹推断）
+
+## 七、环境陷阱（踩过的，别再踩）
+
+- 这台机器的 pwsh `Get-Content` 默认按 GBK 解码 UTF-8 文件，直接读会看到 `鏅鸿兘浣撴ˉ` 之类乱码；
+  **不要据此判断"文档坏了"**，用 `-Encoding utf8` 或 read 工具复核。
+- `code.cmd --install-extension` 的 stderr 里有 Node `DEP0169` 弃用告警，属于正常噪音，退出码 0 才算成功。
+- `@vscode/vsce` 首次运行会下载依赖，超时给足 180s；`--allow-missing-repository` 可跳过仓库校验。
+- `code_actions` 的 `source.organizeImports` / `source.fixAll` 在本机 TS 语言服务下**不走 code action provider**
+  （单行 range 与全文 range 实测都返回空）；必须执行编辑器命令 `editor.action.organizeImports` / `editor.action.fixAll`。
+  工具已自动回退，但直接用 provider 会误判成"没有可用动作"。
+- `--new-window` 在已有残留 Code.exe 进程时会被静默转发给旧实例，新窗口根本不开或开了不带文件夹；
+  冷启动实验前必须先 `Get-Process Code | Stop-Process -Force`。

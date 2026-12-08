@@ -156,7 +156,9 @@ const swallowedFlag = spawnSync(process.execPath, [cliPath, "mcp", "--workspace"
 check("a flag is never swallowed as the workspace value", swallowedFlag.status === 2, String(swallowedFlag.status));
 const badJson = spawnSync(process.execPath, [cliPath, "mcp", "--json", "\"oops\"", "--workspace", WORKSPACE], { encoding: "utf8" });
 check("--json rejects non-object payloads", badJson.status === 2, String(badJson.status));
-const noBridge = spawnSync(process.execPath, [cliPath, "doctor", "--workspace", process.platform === "win32" ? "C:/no-such-workspace-xyz" : "/no-such-workspace-xyz"], { encoding: "utf8", timeout: 20000 });
+// --no-spawn keeps this deterministic: with the default on-demand mode doctor
+// would legitimately try to start an editor before failing.
+const noBridge = spawnSync(process.execPath, [cliPath, "doctor", "--no-spawn", "--workspace", process.platform === "win32" ? "C:/no-such-workspace-xyz" : "/no-such-workspace-xyz"], { encoding: "utf8", timeout: 20000 });
 check("doctor exits 1 when no bridge answers", noBridge.status === 1, String(noBridge.status));
 
 console.log(failures === 0 ? "\nCLI CHECKS PASSED" : "\n" + failures + " CLI CHECK(S) FAILED");

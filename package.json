@@ -2,7 +2,7 @@
   "name": "vscode-agent-bridge",
   "displayName": "VSCode 智能体桥",
   "description": "把 VS Code 变成 AI 智能体的语义后端：LSP 诊断、符号导航、跨文件重命名、终端执行、调试，以及带人工确认的 diff 审阅；支持 stdio、streamable HTTP 与命名管道三种传输。",
-  "version": "0.1.7",
+  "version": "0.1.9",
   "publisher": "vsab",
   "repository": { "type": "git", "url": "https://github.com/xiaobu573040026/vscode-agent-bridge.git" },
   "homepage": "https://github.com/xiaobu573040026/vscode-agent-bridge#readme",
@@ -48,6 +48,16 @@
           "description": "危险操作的确认策略"
         },
         "vsab.security.workspaceOnly": { "type": "boolean", "default": true, "description": "文件参数限制在工作区内" },
+        "vsab.security.allowDangerousCommands": {
+          "type": "boolean",
+          "default": false,
+          "description": "解除 execute_command 的硬门控（递归强删/格式化/刷机/强制推送等命令即使 approvalMode=never 也要人确认）。默认 false"
+        },
+        "vsab.limits.maxResultChars": {
+          "type": "number",
+          "default": 40000,
+          "description": "单次工具结果的字符预算：超出后保留头 60% + 尾 40% 并明确标注截断（0 表示不裁剪）"
+        },
         "vsab.security.commandAllowlist": {
           "type": "array",
           "items": { "type": "string" },

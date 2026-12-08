@@ -30,6 +30,9 @@ VSCode 智能体桥是一个 VS Code 扩展。它把编辑器内部那些**智�
 | 分组开关 | 组级 + **单工具级**双层开关 | 只有全局或环境变量 |
 | 控制界面 | 内置 Webview 控制台（状态/工具/安全/审计） | 通常只能改 settings.json |
 | 编辑审阅 | 打开真实 diff 并等待人点确认 | 直接落盘 |
+| 读取形状 | 目录/glob/文本搜索/文件信息/多文件片段**五件套**，默认跳过重目录 | 常只有单文件读 |
+| 结果预算 | 40000 字符硬预算，文本头 60%+尾 40%，JSON 变成合法截断对象 | 无，或直接截断成坏 JSON |
+| 危险命令 | `rm`/`dd` 按参数解析判定，命中即强制人工确认（`approvalMode: never` 也绕不过） | 无 |
 | 审计与统计 | 环形审计日志 + 每工具 p95 延迟 | 无 |
 | 路径安全 | 工作区边界校验，越界报错 | 常常不校验 |
 | 依赖 | **零运行时依赖** | 普遍依赖 MCP SDK |
@@ -41,7 +44,7 @@ VSCode 智能体桥是一个 VS Code 扩展。它把编辑器内部那些**智�
 ### 1. 安装
 
 ```bash
-code --install-extension vscode-agent-bridge-0.1.8.vsix --force
+code --install-extension vscode-agent-bridge-0.1.9.vsix --force
 ```
 
 扩展在 VS Code 启动后自动激活（`onStartupFinished`），并按当前工作区创建一个命名管道通道。
@@ -69,7 +72,7 @@ node "<扩展目录>/dist/cli.js" config --format json --workspace .            
     "vsab": {
       "command": "node",
       "args": [
-        "C:/Users/you/.vscode/extensions/vsab.vscode-agent-bridge-0.1.8/dist/cli.js",
+        "C:/Users/you/.vscode/extensions/vsab.vscode-agent-bridge-0.1.9/dist/cli.js",
         "mcp",
         "--workspace",
         "C:/absolute/path/to/workspace"
@@ -116,7 +119,7 @@ node dist/cli.js call read_file_range --json '{"file":"src/index.ts","startLine"
     transport: stdio
     command: node
     args:
-      - C:/Users/you/.vscode/extensions/vsab.vscode-agent-bridge-0.1.8/dist/cli.js
+      - C:/Users/you/.vscode/extensions/vsab.vscode-agent-bridge-0.1.9/dist/cli.js
       - mcp
       - --workspace
       - C:/absolute/path/to/workspace

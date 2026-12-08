@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.1.9
+
+照上游 Scout 报告补能力，但每条都做成上游没有的形状：读取类工具全部走 `workspace.fs`（远程/虚拟工作区行为一致）、
+搜索结果公开 `filesScanned`（"搜了哪些"透明）、结果预算对 JSON 单独处理（不产出断裂 JSON）。
+
+### 新增工具（8）
+
+- 读取：`list_directory`（递归、跳过 17 个重目录、目录带 `/`）、`find_files`（默认排除 node_modules/.git/dist 等，`includeHeavy` 放开）、
+  `search_files`（文本/正则 → 文件:行:列 + 预览 + filesScanned）、`get_file_info`（存在性/类型/大小/行数/语言/脏缓冲/mtime）、
+  `read_files`（一次读多个文件或片段，按字符预算截断）
+- 编辑：`create_file`（父目录自动建、默认拒绝覆盖已存在文件）、`rename_file`（脏缓冲直接拒绝，防旧缓冲写回旧路径）、
+  `code_actions`（quick fix / `source.organizeImports` / `source.fixAll`，可应用首选动作或按 title 指定）
+  · `source.*` 实测不走 code action provider（TS 语言服务只给 quickfix/refactor），工具自动回退到
+  `editor.action.organizeImports` / `editor.action.fixAll`，改动落在编辑器缓冲（不自动保存）
+
+### 横向改进
+
+- 结果字符预算 40000（`vsab.limits.maxResultChars`）：纯文本保留头 60% + 尾 40% 并报出丢弃量；结构化 JSON 改为合法的
+  截断对象 + `preview`，不再把 JSON 从中间拼断。
+- 危险命令硬门控（`vsab.security.allowDangerousCommands`）：`rm`/`dd` 按参数解析（`rm -rf build` 放行、`rm -rf /`、`~`、`*`、盘中根拦截），
+  `format C:`/`mkfs`/`taskkill /f`/`Remove-Item -Recurse -Force`/`git push --force`/`fastboot flash`/`adb shell rm -rf`/fork bomb
+  一律强制人工确认，`security.approvalMode: never` 也绕不过。
+- `read_file_range` 单次上限 1MB → 36000 字符，与预算协同，避免大文件读取被整体替换成 preview。
+
+### 构建与测试
+
+- `npm run test` 33 条断言（新增预算/硬门控 5 条、工具数守卫 33）、`npm run test:cli` 11 条，`tsc --noEmit` 0 错。
+- `npm run build` 输出 `[vsab] inlined 33 tools into the CLI catalog`。
+- 冷启动实测 21.1s（重试逻辑上线后）；`--new-window` 在残留实例下仍会被静默转发，先关 Code.exe 再 doctor。
+
 ## 0.1.8
 
 修的是「磁盘与编辑器缓冲不一致」这条真实的数据丢失路径：别的工具（或你手写脚本）在编辑器外改了文件，VS Code 仍然拿着旧缓冲、还报 `isDirty: false`，于是智能体基于旧文本生成补丁，落盘时把别人的改动静默覆盖。

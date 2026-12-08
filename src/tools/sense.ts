@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { collectDiagnostics, formatDiagnostics } from "../services/diagnostics";
 import { documentOutline, references, symbolInfo, workspaceSymbols } from "../services/symbols";
+import { fileInfo, findFiles, listDirectory, readFiles, searchText } from "../services/fsview";
 import { activeFolder, relPath } from "../services/workspace";
 import { pipePath } from "../transport/pipe-name";
 import type { ToolDefinition } from "../core/types";
@@ -148,5 +149,132 @@ export const senseTools: ToolDefinition[] = [
         active: activeFolder() ? relPath(activeFolder()!.uri) : null,
       };
     },
+  },
+  {
+    name: "list_directory",
+    group: "sense",
+    title: "列目录",
+    description:
+      "列出一个目录的结构（全局走 vscode.workspace.fs，远程/虚拟工作区同样可用）。" +
+      "默认跳过 node_modules/.git/dist 等重目录，depth 最大 6。返回条目带 / 后缀表示目录。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        dir: { type: "string", description: "工作区相对或绝对路径；省略则工作区根。" },
+        depth: { type: "number", description: "递归层数，1=只看当前层（默认 1，最大 6）。", default: 1 },
+        maxEntries: { type: "number", description: "条目上限（默认 200，最大 4000）。", default: 200 },
+        includeHeavy: { type: "boolean", description: "包含 node_modules/.git/dist 等重目录，默认 false。", default: false },
+      },
+      additionalProperties: false,
+    },
+    handler: async (args) =>
+      listDirectory({
+        dir: args.dir as string | undefined,
+        depth: args.depth as number | undefined,
+        maxEntries: args.maxEntries as number | undefined,
+        includeHeavy: args.includeHeavy as boolean | undefined,
+      }),
+  },
+  {
+    name: "find_files",
+    group: "sense",
+    title: "按 glob 找文件",
+    description:
+      "按 glob 在工作区里找文件（尊重 files.exclude / search.exclude，比递归读目录快）。" +
+      "默认跳过 node_modules/.git/dist/build 等重目录（要包含就传 includeHeavy:true）。" +
+      "例：pattern=\"**/*.ts\"、\"src/**/*.{js,jsx}\"。只返回路径，不读内容。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        pattern: { type: "string", description: "glob 模式，默认 **/*。", default: "**/*" },
+        dir: { type: "string", description: "限定搜索的子目录（工作区相对或绝对）。" },
+        maxResults: { type: "number", description: "结果上限（默认 200，最大 2000）。", default: 200 },
+        includeHeavy: { type: "boolean", description: "包含 node_modules/.git/dist 等重目录，默认 false。" },
+      },
+      additionalProperties: false,
+    },
+    handler: async (args) =>
+      findFiles({
+        pattern: args.pattern as string | undefined,
+        dir: args.dir as string | undefined,
+        maxResults: args.maxResults as number | undefined,
+        includeHeavy: args.includeHeavy as boolean | undefined,
+      }),
+  },
+  {
+    name: "search_files",
+    group: "sense",
+    title: "全工作区文本搜索",
+    description:
+      "在文件内容里搜索文本或正则（VS Code 自己的搜索引擎），返回 文件:行:列 + 该行预览。" +
+      "不读整个文件，适合'这个符号/字符串在哪儿用到'。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "要搜的文本或正则。" },
+        isRegex: { type: "boolean", description: "把 query 当正则，默认 false。", default: false },
+        caseSensitive: { type: "boolean", description: "区分大小写，默认 false。", default: false },
+        include: { type: "string", description: "限定文件 glob，例：src/**/*.ts。" },
+        maxResults: { type: "number", description: "命中上限（默认 100，最大 500）。", default: 100 },
+      },
+      required: ["query"],
+      additionalProperties: false,
+    },
+    handler: async (args) =>
+      searchText({
+        query: args.query as string,
+        isRegex: args.isRegex as boolean | undefined,
+        caseSensitive: args.caseSensitive as boolean | undefined,
+        include: args.include as string | undefined,
+        maxResults: args.maxResults as number | undefined,
+      }),
+  },
+  {
+    name: "get_file_info",
+    group: "sense",
+    title: "文件元信息",
+    description:
+      "一个路径是否存在、是文件还是目录、大小、行数、语言 id、是否在编辑器里未保存（dirty）、mtime。" +
+      "在决定'要不要读'之前先看它，比直接读大文件便宜。",
+    inputSchema: {
+      type: "object",
+      properties: { file: { type: "string", description: "文件或目录路径。" } },
+      required: ["file"],
+      additionalProperties: false,
+    },
+    handler: async (args) => fileInfo(args.file as string),
+  },
+  {
+    name: "read_files",
+    group: "sense",
+    title: "一次读多个文件（带行区间与字符预算）",
+    description:
+      "一次读多个文件或文件片段：每个条目可给 startLine/endLine/maxChars，整次调用还有总字符预算（默认 6 万）。" +
+      "读的是编辑器里的文档内容（未保存的修改也会读到）。超预算会明确标 truncated，用行区间继续读而不是重读整文件。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        files: {
+          type: "array",
+          description: "要读的文件，最多 32 个。",
+          items: {
+            type: "object",
+            properties: {
+              file: { type: "string" },
+              startLine: { type: "number", description: "起始行，1 起。" },
+              endLine: { type: "number", description: "结束行（含），默认到文件末尾。" },
+              maxChars: { type: "number", description: "该文件的字符上限。" },
+            },
+            required: ["file"],
+            additionalProperties: false,
+          },
+        },
+        maxTotalChars: { type: "number", description: "本次调用总字符上限（默认 60000）。", default: 60000 },
+      },
+      required: ["files"],
+      additionalProperties: false,
+    },
+    handler: async (args) =>
+      readFiles(args.files as never, (args.maxTotalChars as number) ?? 60000),
   },
 ];
