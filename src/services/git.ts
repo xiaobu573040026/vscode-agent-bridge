@@ -96,21 +96,45 @@ export interface DiffResult {
   emptyReason?: string;
 }
 
-export async function gitDiff(options: DiffOptions = {}): Promise<DiffResult> {
+export interface DiffMultiResult {
+  repos: DiffResult[];
+  note?: string;
+}
+
+/**
+ * 无 file 时扫候选仓库（和 get_changed_files 一样）：工作区根本身常常不是仓库，
+ * 直接 repoFor() 会报「不在任何 git 仓库里」，而这个工具最需要工作的正是这种嵌套布局。
+ */
+export async function gitDiff(options: DiffOptions = {}): Promise<DiffResult | DiffMultiResult> {
+  if (!options.file) {
+    const roots = await candidateRepos();
+    if (!roots.length) return { repos: [], note: "工作区里没有找到 git 仓库（扫描到深度 2）" };
+    const repos: DiffResult[] = [];
+    for (const root of roots) {
+      const one = await diffIn(root, undefined, options);
+      if (one.patch.trim()) repos.push(one);
+    }
+    return repos.length
+      ? { repos }
+      : { repos: [], note: "扫描 " + roots.length + " 个仓库，工作区没有未暂存差异" };
+  }
   const repo = await repoFor(options.file);
-  const target = options.file ? resolveFileUri(options.file) : undefined;
+  return diffIn(repo.root, resolveFileUri(options.file), options);
+}
+
+async function diffIn(root: string, target: vscode.Uri | undefined, options: DiffOptions): Promise<DiffResult> {
   const args = ["diff"];
   if (options.staged) args.push("--cached");
   args.push("--relative", "--no-color");
-  if (target) args.push("--", relativeTo(repo.root, target));
+  if (target) args.push("--", relativeTo(root, target));
 
-  const patch = (await git(repo.root, args)).replace(/\r\n/g, "\n");
+  const patch = (await git(root, args)).replace(/\r\n/g, "\n");
   const limit = Math.max(0, Math.min(options.maxChars ?? 20000, MAX_BUFFER));
   const added = (patch.match(/^\+(?!\+\+)/gm) ?? []).length;
   const removed = (patch.match(/^-(?!--)/gm) ?? []).length;
   const result: DiffResult = {
-    repo: relPath(vscode.Uri.file(repo.root)),
-    scope: target ? relativeTo(repo.root, target) : ".",
+    repo: relPath(vscode.Uri.file(root)),
+    scope: target ? relativeTo(root, target) : ".",
     staged: options.staged === true,
     patch: patch.length > limit ? patch.slice(0, limit) : patch,
     lines: { added, removed },

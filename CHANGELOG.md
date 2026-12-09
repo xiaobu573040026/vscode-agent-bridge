@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.5.1
+
+### `search_symbols` 支持 `kind` 过滤
+
+`search_symbols{query:"Registry", kind:"Class"}` 只回类/接口那一个类型。
+符号 provider 的 query 只匹配名字、不认类型，所以过滤必须发生在拿到结果之后 —— 过滤后的条数才是真实条数，
+而不是「provider 返回 50 条、过滤完剩 3 条」这种假总量。
+
+### 三个只有实机才暴露的 bug
+
+1. **`code_actions` 在 e2e 里叫成了 `get_code_actions`** —— 工具真名是 `code_actions`（edit 组）。
+   50 个工具的名字全靠手抄，第一版自检脚本就抄错了一个：这类错误只有真调才会暴露，静态检查看不见。
+2. **`get_git_diff` 不给 `file` 时直接失败**：`repoFor()` 从工作区根 `rev-parse`，而根常常不是仓库（本项目就是），
+   于是这个最该在嵌套布局下工作的工具反而第一步就报错。改成扫候选仓库（深度 ≤2，和 `get_changed_files` 一致），
+   回 `{repos:[...]}`，只列真正有差异的仓库。
+3. **`execute_command` 抛 `Cannot read properties of undefined (reading 'then')`**：
+   `TerminalShellExecution.exitCode` 在部分 VS Code 构建上是 `undefined`，直接 `.then()` 就把一条能跑的命令判成失败。
+   改成「有 exitCode 就等它，没有就等 reader 结束」，并与 timer 一起 race。
+
+### 新增 `scripts/e2e-check.mjs`：一条命令验 26 个只读工具
+
+```powershell
+node scripts/e2e-check.mjs --workspace C:\Users\SGY666\Desktop\Note11Tpro
+```
+
+它逐个真调 `dist/cli.js call`，所以走的是 CLI → 命名管道 → 扩展 → 回包的同一条链路，
+和 DSH 侧 `mcp__vscode__*` 一致。失败时打印该用例的参数与前 300 字原文，退出码非 0。
+写类工具（`apply_edit` / `create_file` / `git_stage` / `rename_symbol` …）会改工作区，不在脚本里跑，在源码注释里列了清单。
+「No diagnostics」这类空结果文案不算失败（`EMPTY_OK` 白名单）。
+
 ## 0.5.0
 
 ### 新增工具（4）

@@ -279,7 +279,12 @@ export class TerminalService {
 
     let timedOut = false;
     const timer = new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), timeoutMs));
-    const outcome = await Promise.race([execution.exitCode.then((code) => code), timer]);
+    // vscode 的 TerminalShellExecution.exitCode 在部分构建上是 undefined：
+    // 直接 .then 会抛 TypeError，把一条本来能跑的命令整成失败。没有退出码时退化为等 reader 结束。
+    const exit = execution.exitCode
+      ? Promise.resolve(execution.exitCode as PromiseLike<number | undefined>)
+      : reader.then(() => undefined);
+    const outcome = await Promise.race([exit, reader.then(() => "reader" as const), timer]);
     if (outcome === "timeout") {
       timedOut = true;
       // There is no supported API to signal a terminal command; say so instead of

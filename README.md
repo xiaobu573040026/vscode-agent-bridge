@@ -248,6 +248,16 @@ src/
 数据流：`客户端 → 传输层(NDJSON/HTTP) → rpc.handleMessage → ToolRegistry.call → 服务层 → VS Code API`。
 注册表在调用前依次校验：工具存在 → 未被单独关闭 → 所属组开启 → 参数符合 schema。
 
+## 自检
+
+```powershell
+npm run typecheck && npm run build && npm test   # 单元 + 离线 CLI（不需要 VS Code）
+node scripts/e2e-check.mjs --workspace <工作区>   # 26 个只读工具的真调用（需要 VS Code 在跑）
+```
+
+`e2e-check.mjs` 走的是 CLI → 命名管道 → 扩展这条真实链路，和 DSH 侧 `mcp__vscode__*` 一致；
+退出码非 0 时打印失败用例的参数与前 300 字原文。写类工具不在里面跑（会改工作区）。
+
 ## 开发
 
 ```bash

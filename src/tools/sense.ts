@@ -126,13 +126,21 @@ export const senseTools: ToolDefinition[] = [
       type: "object",
       properties: {
         query: { type: "string", description: "符号名或片段。" },
+        kind: {
+          type: "string",
+          description: "只保留某种符号类型（VS Code SymbolKind 名，如 Class / Interface / Function / Method / Property）。",
+        },
         maxResults: { type: "number", default: 50 },
       },
       required: ["query"],
       additionalProperties: false,
     },
     handler: async (args) => {
-      const hits = await workspaceSymbols(args.query as string, (args.maxResults as number) ?? 50);
+      const hits = await workspaceSymbols(
+        args.query as string,
+        (args.maxResults as number) ?? 50,
+        (args.kind as string | undefined) || undefined,
+      );
       return { count: hits.length, hits };
     },
   },
@@ -394,12 +402,13 @@ export const senseTools: ToolDefinition[] = [
     group: "sense",
     title: "git diff",
     description:
-      "取 diff 补丁文本（默认未暂存；staged=true 取已暂存）。走 VS Code 内置 git 扩展，" +
-      "因此能看到编辑器已知的改动状态；改动还在未保存缓冲里时会明确说明，而不是返回空。",
+      "取 diff 补丁文本（默认未暂存；staged=true 取已暂存）。底层是 git CLI（rev-parse 定位仓库 → diff --relative），" +
+      "所以能覆盖 VS Code 内置 git 扩展看不到的嵌套仓库（扩展只认工作区根那一层）；" +
+      "给 file 时只看该文件，不给时扫候选仓库并返回 {repos:[...]}。",
     inputSchema: {
       type: "object",
       properties: {
-        file: { type: "string", description: "只取这个文件；省略取整个仓库。" },
+        file: { type: "string", description: "只取这个文件；省略时扫候选仓库（深度 ≤2），回 {repos:[...]}。" },
         staged: { type: "boolean", description: "true 取已暂存（index vs HEAD）。", default: false },
         maxChars: { type: "number", description: "补丁字符上限（默认 20000）。", default: 20000 },
       },

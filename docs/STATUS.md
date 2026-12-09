@@ -160,6 +160,13 @@ VS Code 的默认 `files.exclude` 不含 `node_modules`，所以 `**/*.md` 的�
     （未修前是 `\badge\x.svg`：markdown provider 回的是 root-relative Uri，被当成绝对路径）
 15. 0.5.0 `git_stage{repo:"work/tmp/gitstage-test",paths:["a.txt"]}` → `counts {staged:1}`、entry `M `；
     `unstage:true` → `counts {modified:1}`、entry ` M`。临时仓库用完即删，settings 里 `approvalMode` 的改动已还原
+16. 0.5.1 `node scripts/e2e-check.mjs` → **26/26 通过**（`E2E CHECKS PASSED`）：26 个只读用例逐个真调
+    `dist/cli.js call`，走 CLI → 管道 → 扩展同一条链路；缩进最高的是 `search_symbols` 13.5s 首查（TS 索引首建）
+    与 `list_conflicts` / `get_git_diff` 2–4s（要扫 5 个嵌套仓库）
+17. 0.5.1 `get_git_diff{}` → `{repos:[{repo:"projects/vsab", scope:".", lines:{added:…}}]}`：修前直接报
+    「c:\Users\SGY666\Desktop\Note11Tpro 不在任何 git 仓库里」—— 工作区根不是仓库时它连试都不试
+18. 0.5.1 `execute_command{command:'node -e "console.log(2)"}` → `{terminal,output,timedOut,executedIn:"terminal"}`：
+    修前抛 `Cannot read properties of undefined (reading 'then')`（`TerminalShellExecution.exitCode` 在部分构建上是 undefined）
 
 ## 六、待办（对标上游，按收益排序）
 

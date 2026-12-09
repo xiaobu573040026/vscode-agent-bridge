@@ -7,6 +7,7 @@ export interface SymbolHit {
   file: string;
   line: number;
   column: number;
+  kind?: string;
   preview?: string;
 }
 
@@ -199,19 +200,22 @@ export async function documentOutline(file: string): Promise<{ file: string; nod
   return { file: relPath(uri), nodes: outlineOf(symbols) };
 }
 
-export async function workspaceSymbols(query: string, maxResults = 50): Promise<SymbolHit[]> {
+export async function workspaceSymbols(query: string, maxResults = 50, kind?: string): Promise<SymbolHit[]> {
   const symbols = await vscode.commands.executeCommand<vscode.SymbolInformation[] | undefined>(
     "vscode.executeWorkspaceSymbolProvider",
     query,
   );
   if (!symbols) return [];
   const folder = activeFolder();
-  return symbols.slice(0, Math.max(1, Math.min(200, maxResults))).map((s) => ({
+  const hits = symbols.slice(0, Math.max(1, Math.min(200, maxResults))).map((s) => ({
     file: relPath(s.location.uri, folder),
     line: s.location.range.start.line + 1,
     column: s.location.range.start.character + 1,
+    kind: symbolKindName(s.kind),
     preview: (symbolKindName(s.kind) + " " + s.name + (s.containerName ? " in " + s.containerName : "")).trim(),
   }));
+  // provider 的 query 只匹配名字、不认类型，所以 kind 必须在这里过滤：过滤后的 total 才是真实条数
+  return kind ? hits.filter((hit) => (hit.kind ?? "").toLowerCase() === kind.toLowerCase()) : hits;
 }
 
 export async function renameSymbol(opts: { file: string; line: number; character: number; newName: string }): Promise<{
