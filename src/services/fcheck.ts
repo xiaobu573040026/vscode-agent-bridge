@@ -6,7 +6,8 @@ import {
   type SeverityName,
 } from "./diagnostics";
 import type { TerminalService } from "./terminal";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, statSync } from "node:fs";
+import path from "node:path";
 
 /** Debug trace: set VSAB_TRACE=1 to record each stage into this file. Off by default —
  *  a shipped extension must not keep writing files into the workspace. */
@@ -20,6 +21,16 @@ function trace(stage: string, extra?: unknown): void {
     appendFileSync(TRACE_FILE, line, "utf8");
   } catch {
     // Instrumentation must never break the tool it instruments.
+  }
+}
+
+/** mtime in ms, or null when the file does not exist. Used to skip the extra wait
+ *  when the command provably touched nothing we are watching. */
+function mtimeOf(absPath: string): number | null {
+  try {
+    return statSync(absPath).mtimeMs;
+  } catch {
+    return null;
   }
 }
 
@@ -210,7 +221,11 @@ export async function runAndCheck(
     }
   }
   const before = await snapshot(base);
-  trace('before-done', { total: before.items.length });
+  const watched = files
+    ? files.map((rel) => (opts.defaultCwd ? path.resolve(opts.defaultCwd, rel) : rel))
+    : undefined;
+  const mtimesBefore = watched?.map((abs) => mtimeOf(abs));
+  trace('before-done', { total: before.items.length, watched: watched?.length ?? 0 });
   const startedAt = Date.now();
   let exitCode: number | null = null;
   let timedOut = false;
@@ -258,8 +273,14 @@ export async function runAndCheck(
     let unchanged = keysOf(new Set(after.items.map(keyOf)), beforeKeysProbe);
     // A command that rewrites a file already open in the editor does not show up
     // until VS Code reloads it from disk, so a still-equal snapshot may just be young.
+    // Only chase when a watched file actually changed: a command that touched
+    // nothing would otherwise idle the full extra budget for no reason.
+    const touched =
+      !watched || !mtimesBefore
+        ? true
+        : watched.some((abs, index) => mtimeOf(abs) !== mtimesBefore[index]);
     const deadline = Date.now() + AUTO_SETTLE_MS;
-    while (unchanged && Date.now() < deadline) {
+    while (touched && unchanged && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, AUTO_POLL_MS));
       settledMs += AUTO_POLL_MS;
       after = await snapshot({ ...base, maxResults: SNAPSHOT_CAP });
