@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.4.0
+
+### 新增工具（2）
+
+| 工具 | 组 | 用途 |
+|---|---|---|
+| `get_symbol_documentation` | sense | 符号的 hover 文档 + 定义/类型定义位置；按符号名或行号定位 |
+| `get_changed_files` | sense | 工作树改动清单，跨嵌套仓库扫描，带 `kind` 分类与每仓库计数 |
+
+工具总数 34 → **36**（sense 18 / edit 14 / run 4；collaborate 9 默认关）。
+
+### 三处都是实机才暴露的
+
+1. **不能假设工作区根是 git 仓库**：`git rev-parse --show-toplevel` 在 `Note11Tpro` 根直接失败
+   （该目录装着多个 checkout）。改为扫深度 ≤2 的候选仓库，返回 `repos[]`；找不到仓库、全部干净
+   两种情况都在 `note` 里明说，不再让调用方靠空数组猜。
+2. **hover 必须落在标识符上**：`SymbolSpan` 没有 nameRange，声明范围从列 0 起算，provider 在该列
+   一律返回空。改为取声明首行、按符号名 `indexOf` 定位列；`line` 模式默认列也跳过
+   `export/async/function/const…` 关键字。
+3. **`typeDefinitions` 会喷 20+ 条 `lib.es2015.*.d.ts`**：截断到 8 条并在 `note` 里报总数。
+
 ## 0.3.0
 
 ### 新增工具（9）

@@ -247,4 +247,101 @@ export async function renameSymbol(opts: { file: string; line: number; character
   };
 }
 
+export interface SymbolDocumentationResult {
+  file: string;
+  line: number;
+  hover: string[];
+  definitions: SymbolHit[];
+  typeDefinitions: SymbolHit[];
+  note?: string;
+}
+
+function hoverStrings(contents: unknown[]): string[] {
+  const out: string[] = [];
+  for (const item of contents) {
+    if (typeof item === "string") {
+      out.push(item);
+      continue;
+    }
+    const value = (item as { value?: string | { value: string } })?.value;
+    if (typeof value === "string") out.push(value);
+    else if (value && typeof value === "object" && typeof value.value === "string") out.push(value.value);
+  }
+  return out;
+}
+
+const DECLARATION_KEYWORDS =
+  /^(?:export|default|declare|async|function|const|let|var|class|interface|type|enum|abstract|public|private|protected|static|readonly|namespace|module)\b/;
+
+/**
+ * Column of the first identifier that is not a declaration keyword.
+ *
+ * Hovering `export` or `function` returns nothing from most providers, so the default
+ * column for a bare `line` has to skip past those or every declaration reads as "no docs".
+ */
+function identifierColumn(text: string): number {
+  let offset = 0;
+  let rest = text;
+  for (;;) {
+    const lead = rest.search(/\S/);
+    if (lead < 0) return 0;
+    offset += lead;
+    rest = rest.slice(lead);
+    const keyword = DECLARATION_KEYWORDS.exec(rest);
+    if (!keyword) return offset;
+    offset += keyword[0].length;
+    rest = rest.slice(keyword[0].length);
+  }
+}
+
+/**
+ * Hover documentation plus definition/typeDefinition for one position.
+ *
+ * The position must sit on the symbol name: hovering column 0 of a declaration line often
+ * returns nothing, which reads as "no documentation" when the truth is "wrong position".
+ */
+export async function symbolDocumentation(opts: {
+  file: string;
+  line: number;
+  character?: number;
+  maxChars?: number;
+}): Promise<SymbolDocumentationResult> {
+  const uri = resolveFileUri(opts.file);
+  const document = await openDocument(uri);
+  const line = Math.max(0, Math.min(opts.line - 1, document.lineCount - 1));
+  const text = document.lineAt(line).text;
+  const character = opts.character ?? identifierColumn(text);
+  const position = new vscode.Position(line, Math.min(Math.max(character, 0), text.length));
+
+  const hovers = await vscode.commands.executeCommand<vscode.Hover[] | undefined>(
+    "vscode.executeHoverProvider",
+    uri,
+    position,
+  );
+  const limit = Math.max(0, opts.maxChars ?? 4000);
+  const hover = (hovers ?? [])
+    .flatMap((item) => hoverStrings(item.contents as unknown[]))
+    .map((entry) => (entry.length > limit ? entry.slice(0, limit) + "\n…（截断）" : entry));
+
+  const definitions = await locations("vscode.executeDefinitionProvider", uri, position);
+  const allTypeDefinitions = await locations("vscode.executeTypeDefinitionProvider", uri, position);
+  const typeDefinitions = allTypeDefinitions.slice(0, 8);
+
+  const result: SymbolDocumentationResult = {
+    file: relPath(uri),
+    line: line + 1,
+    hover,
+    definitions,
+    typeDefinitions,
+  };
+  if (!hover.length) {
+    result.note =
+      "该位置没有 hover 文档：确认位置落在符号名上（行首通常无效），或该语言服务未启动";
+  } else if (allTypeDefinitions.length > typeDefinitions.length) {
+    result.note =
+      "typeDefinitions 只列了前 " + typeDefinitions.length + " 条（共 " + allTypeDefinitions.length + " 条）";
+  }
+  return result;
+}
+
 export { describeLocation };

@@ -1,9 +1,9 @@
 import * as vscode from "vscode";
 import { collectDiagnostics, formatDiagnostics } from "../services/diagnostics";
-import { documentOutline, references, symbolInfo, workspaceSymbols } from "../services/symbols";
+import { documentOutline, references, symbolDocumentation, symbolInfo, workspaceSymbols } from "../services/symbols";
 import { fileInfo, findFiles, listDirectory, readFiles, searchText } from "../services/fsview";
 import { resolveSymbol, symbolsAtLine } from "../services/symboledit";
-import { gitBlame, gitConflicts, gitDiff } from "../services/git";
+import { gitBlame, gitConflicts, gitDiff, gitStatus } from "../services/git";
 import { activeFolder, relPath, resolveFileUri } from "../services/workspace";
 import { pipePath } from "../transport/pipe-name";
 import type { ToolDefinition } from "../core/types";
@@ -443,5 +443,64 @@ export const senseTools: ToolDefinition[] = [
     description: "列出当前仓库里处于合并冲突状态的文件（工作区与暂存区两处都看）。",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     handler: async () => gitConflicts(),
+  },
+  {
+    name: "get_symbol_documentation",
+    group: "sense",
+    title: "符号文档与定义",
+    description:
+      "返回某位置的 hover 文档（类型签名、JSDoc）以及它的定义/类型定义位置。" +
+      "位置可给 line（1 起，列取该行首个非空白字符），也可给 symbol 名由工具自己定位（支持 Class.member）。" +
+      "用来回答「这个函数/类型是什么、签名对不对、在哪定义」，不必读整个文件。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        file: { type: "string" },
+        line: { type: "number", description: "行号（1 起）。与 symbol 二选一。" },
+        symbol: { type: "string", description: "符号名（支持 Class.member）。给了就用它定位，忽略 line。" },
+        occurrence: { type: "number", description: "symbol 有多个同名候选时取第几个（0 起）。" },
+        maxChars: { type: "number", description: "每条 hover 文本的字符上限，默认 4000。" },
+      },
+      required: ["file"],
+      additionalProperties: false,
+    },
+    handler: async (args) => {
+      const file = args.file as string;
+      let line = args.line as number | undefined;
+      let character: number | undefined;
+      if (args.symbol) {
+        const name = args.symbol as string;
+        const target = await resolveSymbol(file, name, args.occurrence as number | undefined);
+        // Hover only answers on the identifier itself: the declaration range starts at
+        // column 0, where the token is `export` and every provider returns nothing.
+        const startLine = target.range.start.line;
+        const text = target.document.lineAt(startLine).text;
+        const identifier = name.includes(".") ? name.slice(name.lastIndexOf(".") + 1) : name;
+        const at = text.indexOf(identifier);
+        line = startLine + 1;
+        character = at >= 0 ? at : Math.max(0, text.search(/\S/));
+      }
+      if (!line) throw new Error("需要 line 或 symbol 之一来定位符号位置");
+      return symbolDocumentation({ file, line, character, maxChars: args.maxChars as number | undefined });
+    },
+  },
+  {
+    name: "get_changed_files",
+    group: "sense",
+    title: "列出改动文件",
+    description:
+      "按状态列出改动（staged / modified / untracked / deleted / renamed / conflicted），并给出每种状态的计数。" +
+      "直接读 git，不依赖终端，因此不会被 shell 集成卡住。" +
+      "工作区根本身不是仓库时（一个目录里放好几个 checkout）会自动扫描工作区内的仓库；也可以用 repo 指定一个。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        repo: { type: "string", description: "仓库路径（工作区相对或绝对）。省略则扫描工作区内的仓库。" },
+        maxEntries: { type: "number", description: "每个仓库最多返回多少条明细，默认 200，上限 2000。" },
+      },
+      additionalProperties: false,
+    },
+    handler: async (args) =>
+      gitStatus({ repo: args.repo as string | undefined, maxEntries: args.maxEntries as number | undefined }),
   },
 ];

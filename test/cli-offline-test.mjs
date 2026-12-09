@@ -83,14 +83,14 @@ check("offline negotiate keeps 2025-06-18", handshake.replies[0]?.result?.protoc
 check("offline handshake does not wait for an editor", handshake.firstReplyMs >= 0 && handshake.firstReplyMs < 800, String(handshake.firstReplyMs) + "ms");
 
 const offlineTools = handshake.replies[1]?.result?.tools ?? [];
-check("offline tools/list serves the inlined catalog", offlineTools.length === 34, String(offlineTools.length) + " tools");
+check("offline tools/list serves the inlined catalog", offlineTools.length === 36, String(offlineTools.length) + " tools");
 check("offline catalog keeps real tool names", offlineTools.some((tool) => tool.name === "get_diagnostics"), JSON.stringify(offlineTools.map((t) => t.name)));
 check("offline catalog hides opt-in collaborate tools", !offlineTools.some((tool) => tool.name === "debug_start"), JSON.stringify(offlineTools.map((t) => t.name)));
 check("offline tools carry an object input schema", offlineTools.every((tool) => tool.inputSchema && tool.inputSchema.type === "object"));
 
 const grouped = await runMcp(["--spawn", "never", "--groups", "sense,collaborate"], [{ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }], 900);
 const groupedNames = (grouped.replies[0]?.result?.tools ?? []).map((tool) => tool.name);
-check("--groups narrows the offline catalog", groupedNames.length === 25, String(groupedNames.length) + " tools");
+check("--groups narrows the offline catalog", groupedNames.length === 27, String(groupedNames.length) + " tools");
 check("--groups can enable collaborate", groupedNames.includes("debug_start"), JSON.stringify(groupedNames));
 
 const badGroup = await new Promise((resolve) => {

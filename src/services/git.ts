@@ -274,3 +274,87 @@ export async function gitConflicts(): Promise<ConflictResult> {
   else if (!total) result.note = "扫描 " + repos.length + " 个仓库，没有未解决的合并冲突";
   return result;
 }
+
+export interface StatusEntry {
+  path: string;
+  index: string;
+  worktree: string;
+  kind: "untracked" | "conflicted" | "renamed" | "deleted" | "staged" | "modified";
+}
+
+export interface StatusResult {
+  repo: string;
+  root: string;
+  total: number;
+  counts: Record<string, number>;
+  entries: StatusEntry[];
+  truncated: boolean;
+}
+
+export interface StatusMultiResult {
+  repos: StatusResult[];
+  note?: string;
+}
+
+function classifyStatus(index: string, worktree: string): StatusEntry["kind"] {
+  const pair = index + worktree;
+  if (pair === "??") return "untracked";
+  if (index === "U" || worktree === "U" || pair === "AA" || pair === "DD") return "conflicted";
+  if (index === "R" || worktree === "R" || index === "C" || worktree === "C") return "renamed";
+  if (index === "D" || worktree === "D") return "deleted";
+  if (index !== " " && index !== "?") return "staged";
+  return "modified";
+}
+
+async function readStatus(root: string, limit: number): Promise<StatusResult> {
+  const raw = await git(root, ["status", "--porcelain=v1", "-z", "--untracked-files=normal"]);
+  const parts = raw.split("\0").filter((part) => part.length > 0);
+  const all: StatusEntry[] = [];
+  for (let cursor = 0; cursor < parts.length; cursor += 1) {
+    const part = parts[cursor];
+    if (part.length < 4) continue;
+    const index = part[0];
+    const worktree = part[1];
+    const rel = part.slice(3).split(path.sep).join("/");
+    all.push({ path: rel, index, worktree, kind: classifyStatus(index, worktree) });
+    // -z puts a rename/copy source path in the following field; skip it or it reads as a path
+    if (index === "R" || index === "C" || worktree === "R" || worktree === "C") cursor += 1;
+  }
+  const counts: Record<string, number> = {};
+  for (const entry of all) counts[entry.kind] = (counts[entry.kind] ?? 0) + 1;
+  return {
+    repo: relPath(vscode.Uri.file(root)),
+    root,
+    total: all.length,
+    counts,
+    entries: all.slice(0, limit),
+    truncated: all.length > limit,
+  };
+}
+
+/**
+ * Working-tree status grouped by repository.
+ *
+ * The workspace root is frequently not itself a repository (a folder holding several
+ * checkouts), so without an explicit `repo` this scans candidate repositories instead of
+ * failing the way `git rev-parse --show-toplevel` does.
+ */
+export async function gitStatus(options: { maxEntries?: number; repo?: string } = {}): Promise<StatusMultiResult> {
+  const limit = Math.max(1, Math.min(options.maxEntries ?? 200, 2000));
+  const roots = options.repo ? [resolveFileUri(options.repo).fsPath] : await candidateRepos();
+  if (!roots.length) return { repos: [], note: "工作区里没有找到 git 仓库（扫描到深度 2）" };
+
+  const results: StatusResult[] = [];
+  for (const root of roots) {
+    try {
+      results.push(await readStatus(root, limit));
+    } catch {
+      // unreadable or vanished repository: skip it instead of failing the whole listing
+    }
+  }
+  const changed = results.filter((entry) => entry.total > 0);
+  if (!changed.length) {
+    return { repos: results, note: "扫描 " + results.length + " 个仓库，工作区全部干净" };
+  }
+  return { repos: changed };
+}
