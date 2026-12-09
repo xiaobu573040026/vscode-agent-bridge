@@ -155,13 +155,15 @@ VS Code 1.149.0 / Windows 11 / Node 24，扩展装进真实编辑器后逐项调
 - Markdown 等非代码文件的 outline 依赖对应语言扩展提供 `documentSymbol`，内置 markdown 语言服务未给出符号时返回空并附 `note`。
 - 刚安装或刚重载窗口后，扩展宿主冷启动约 30–60 秒通道才可连；CLI 此时报 `connect ENOENT` 并打印三条 checklist，不是装错了。
 
+> 智能体侧的判断规则（什么时候用哪个、哪些结果可以信）见 [docs/AGENT-USAGE.md](docs/AGENT-USAGE.md)。
+
 ## 工具参考
 
 ### sense —— 语义感知（只读）
 
 | 工具 | 说明 |
 | --- | --- |
-| `get_diagnostics` | 读取语言服务器已算好的诊断，可按文件/严重级过滤，`changedOnly` 只看 git 改动 |
+| `get_diagnostics` | 读取语言服务器已算好的诊断，可按文件/严重级/诊断码（`codes`）/消息文本（`query`）过滤，`changedOnly` 只看 git 改动 |
 | `get_symbol_info` | 位置处的定义、类型定义、实现、引用、悬停文档、签名 |
 | `get_references` | 全工作区引用查找 |
 | `workspace_outline` | 单文件结构大纲（类比 VS Code 大纲视图） |
@@ -184,9 +186,9 @@ VS Code 1.149.0 / Windows 11 / Node 24，扩展装进真实编辑器后逐项调
 
 | 工具 | 危险 | 说明 |
 | --- | --- | --- |
-| `run_and_check` | ⚠️ | 跑命令 + 诊断差分：回 `introduced`/`fixed`/`remaining`，改完代码立刻知道有没有弄坏（默认宿主子进程，`surface: "terminal"` 可走终端） |
+| `run_and_check` | ⚠️ | 跑命令 + 诊断差分：回 `introduced`/`fixed`/`remaining`/`opened`，改完代码立刻知道有没有弄坏（默认宿主子进程，`surface: "terminal"` 可走终端；`opened: 0` 表示这次差分不可信） |
 | `execute_command` | ⚠️ | 在集成终端里执行，人看得见，回传输出与退出码 |
-| `get_terminal_output` | | 读取捕获的输出（已去 ANSI） |
+| `get_terminal_output` | | 读取捕获的输出（已去 ANSI）；`tailLines` 按行取尾，回 `lines` |
 | `list_terminals` | | 列出受管终端 |
 
 ### collaborate —— 协同（默认关闭）
