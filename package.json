@@ -187,7 +187,8 @@
     "test:cli": "node test/cli-test.mjs",
     "test:offline": "npm run build && node test/cli-offline-test.mjs",
     "package": "npm run build && npx @vscode/vsce package --no-dependencies",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "e2e": "node scripts/e2e-check.mjs"
   },
   "dependencies": {},
   "devDependencies": {
