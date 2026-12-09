@@ -7,7 +7,7 @@
 
 | 能力 | 状态 |
 |---|---|
-| DSH 侧 `mcp__vscode__*` 工具可见 | 已修复并验证（16 → **21**，collaborate 组默认关） |
+| DSH 侧 `mcp__vscode__*` 工具可见 | 已修复并验证（16 → **34**，collaborate 组默认关） |
 | 端到端实调（`list_workspaces` / `get_diagnostics` / `list_directory` / `find_files` / `search_files` / `get_file_info` / `read_files`） | 已修复并验证 |
 | 冷启动自动拉起 VS Code（无通道、无残留） | 已修复并验证（实测 21.1s / 28s / 31s，重试逻辑上线后未再失败） |
 | 冷启动（残留 Code.exe 场景） | 已修复并验证（`maxLaunches` + `retryEveryMs`；干净环境才可靠，残留实例仍建议先关） |
@@ -17,11 +17,11 @@
 | `create_file` / `rename_file` / `code_actions` | 已实现，typecheck+smoke 通过，**端到端实调待做** |
 | 对标上游 Scout 报告的其余能力（`run_and_check`、`get_symbol_documentation`、诊断范围过滤等） | 待实现 |
 
-工具分组实数（`allTools` = 33）：sense 11 / edit 10 / run 3 / collaborate 9。
+工具分组实数（`allTools` = 34）：sense 16 / edit 14 / run 4 / collaborate 9。
 
 ## 二、本轮新增/修改
 
-### 新增工具（8）
+### 新增工具（9）
 
 | 工具 | 组 | 解决什么 |
 |---|---|---|
@@ -33,6 +33,14 @@
 | `create_file` | edit | 新建文件（父目录自动建）+ 在编辑器打开；默认拒绝覆盖已存在文件 |
 | `rename_file` | edit | 磁盘重命名/移动，脏缓冲直接拒绝（防止旧缓冲写回旧路径） |
 | `code_actions` | edit | 列出并应用 quick fix / `source.organizeImports` / `source.fixAll`，补 import 不再靠猜 |
+| `get_diagnostics_for_symbol` | sense | 只取某符号范围内的诊断（`includeChildren` 可选），回答"这个函数有没有错" |
+| `restart_language_server` | sense | 重启语言服务器（`typescript.restartTsServer` 等），改配置后不用手点 |
+| `get_git_diff` | sense | 未暂存/已暂存补丁 + added/removed 统计；无差异时给 `emptyReason`（区分已 staged 与文件未跟踪） |
+| `get_blame` | sense | `git blame --line-porcelain` 解析为 line/sha/author/time/summary |
+| `list_conflicts` | sense | 扫描工作区内全部嵌套仓库（深度 ≤2）的未解决合并冲突 |
+| `replace_symbol_body` | edit | 按符号名替换整个声明体（花括号配平扫描，兼容默认参数与字符串里的 `}`） |
+| `insert_before_symbol` / `insert_after_symbol` | edit | 在符号前后插代码，回报 `atLine`/`insertedLines` |
+| `copy_file` | edit | 文件复件（`to` 必填、`overwrite` 可选、回报 `bytes`） |
 
 ### 横向改进（对全部工具生效）
 
@@ -45,9 +53,9 @@
 - `src/services/fsview.ts`：`findFiles` 默认 `heavyExclude()`（`**/{.git,node_modules,dist,...}/**`）。
 - `src/tools/edit.ts`：`MAX_READ_BYTES` 1MB → 36000 字符，与 registry 预算协同（否则超大单文件会被换成"只有 preview"）。
 - `src/extension.ts`：`applyLimits()` 在 activate 与配置变更时注入 `maxResultChars` / `allowDangerousCommands`。
-- `test/smoke.ts`：新增 5 条断言（`clipResult` 头尾保留与短结果不动、7 个危险命令全命中、5 个常见命令不误伤）+ 工具数守卫 33。
+- `test/smoke.ts`：新增 5 条断言（`clipResult` 头尾保留与短结果不动、7 个危险命令全命中、5 个常见命令不误伤）+ 工具数守卫 34。
 
-## 三、根因（四个，都曾让链路静默失败）
+## 三、根因（六个，都曾让链路静默失败）
 
 ### 根因 1：冷启动被残留 Code.exe 吞掉请求
 
@@ -94,11 +102,30 @@ VS Code 的默认 `files.exclude` 不含 `node_modules`，所以 `**/*.md` 的�
 中段拼接对 JSON 是破坏性的（模型拿到 `{"file":"a.ts",…[已截断]…}` 无法解析）。
 修复：`ToolRegistry.clip()` 检测首字符 `{`/`[`，超预算时返回合法截断对象（`truncated/originalChars/budget/preview/note`）。
 
+### 根因 5：`executeDocumentSymbolProvider` 只返回扁平顶层符号，没有声明范围
+
+本工作区（`Note11Tpro` 作 workspaceRoot、`projects/vsab` 才是 TS 项目）下，该命令返回的是
+**顶层 `SymbolInformation`（只有 `selectionRange`，没有 `range`，也没有成员）**。后果：
+按 `selectionRange` 末尾推断函数体结束位置会截断或越界；`Box.grow` 这类成员根本不在结果里。
+
+修复：`src/services/symboledit.ts` 不再依赖 provider 的范围，改为自行扫描 ——
+`scan-braces`（从声明行起做花括号配平，跳过字符串/注释/模板串）、`scan-statement`（`declare function` 这类无体声明）、
+`provider`（拿到 DocumentSymbol 时优先用它的 range）；成员名 `Class.member` 走两级查找（先定位容器，再在容器内找成员）。
+
+### 根因 6：`vscode.git` 只发现 depth-1 仓库，深层仓库全部落到错误的 repo
+
+`git.repositoryScanMaxDepth` 默认 1，所以 `<root>/projects/vsab`（depth 2）不会出现在 `vscode.git` 的
+`repositories` 里。实测 `get_blame` 报 "不在仓库 xaga-root-research 里"（它拿到了唯一可见的那个仓库）。
+
+修复：`src/services/git.ts` 改为 **git CLI 驱动** —— `repoRootOf(dir)` 先跑
+`git -C <dir> rev-parse --show-toplevel`，失败才回退到扩展；`list_conflicts` 自己遍历工作区目录（深度 ≤2）
+找 `.git`，逐仓库跑 `git diff --name-only --diff-filter=U`。
+
 ## 四、部署链（改代码后必须走完，缺一步就是"改了没生效"）
 
 1. `cd projects\vsab`
-2. `npm run typecheck` && `npm run build`（esbuild 会把工具目录 inline 进 CLI：看到 `[vsab] inlined 33 tools` 才算对）
-3. `npm test`（smoke 33 条断言，`ALL CHECKS PASSED`）+ `npm run test:cli`（11 条，`CLI CHECKS PASSED`）
+2. `npm run typecheck` && `npm run build`（esbuild 会把工具目录 inline 进 CLI：看到 `[vsab] inlined 34 tools` 才算对）
+3. `npm test`（smoke 34 条断言，`ALL CHECKS PASSED`）+ `npm run test:cli`（11 条，`CLI CHECKS PASSED`）
 4. `Copy-Item dist\cli.js work\dsh-vsab-bridge\lib\cli.cjs -Force`（bundle 没有 sync 脚本，**必须手工同步**）
 5. `npx @vscode/vsce package --no-dependencies --allow-missing-repository`
 6. `code.cmd --install-extension vscode-agent-bridge-0.1.9.vsix --force`
@@ -109,7 +136,7 @@ VS Code 的默认 `files.exclude` 不含 `node_modules`，所以 `**/*.md` 的�
 ## 五、验证证据（命令 + 输出要点）
 
 1. 冷启动：`node dist\cli.js doctor --workspace ...` → `[vsab] 通道已就绪（21.3s / 26.3s 两次实测）` /
-   `server {"name":"vscode-agent-bridge","version":"0.1.9"}` / `tools: 24 available`（sense 11 + edit 10 + run 3；collaborate 组未开启）/ `exit=0`
+   `server {"name":"vscode-agent-bridge","version":"0.3.0"}` / `tools: 34 available`（sense 16 + edit 14 + run 4；collaborate 组未开启）/ `exit=0`
 2. `mcp__vscode__list_directory{dir:"projects/vsab/src",depth:1}` → 5 个子目录 + `cli.ts(24421)` + `extension.ts(15574)`，`truncated:false`
 3. `mcp__vscode__find_files{pattern:"**/*.md",dir:"projects/vsab"}` → 5 个真实文档（DESIGN/CONTRIBUTING/CHANGELOG/README/docs/STATUS），`excludedHeavy:true`
 4. `mcp__vscode__search_files{query:"resolveFileUri",include:"projects/vsab/src/**/*.ts",maxResults:6}` →
@@ -124,7 +151,7 @@ VS Code 的默认 `files.exclude` 不含 `node_modules`，所以 `**/*.md` 的�
 
 ## 六、待办（对标上游，按收益排序）
 
-- P0 `run_and_check`：跑命令后自动带回被改文件的诊断（agent 自验闭环）—— 仍未做
+- 已实现 P0 `run_and_check`（0.2.0）：跑命令前后比对诊断，回报 `introduced`/`fixed`/`settledMs`/`autoSettled`；`surface` 可选 `host`|`terminal`。0.3.0 另有 `get_git_diff`/`get_blame`/`list_conflicts` 补齐 git 侧自验。
 - P1 `get_symbol_documentation`（hover 文档单独取）、`get_diagnostics` 支持文件/范围/code 过滤
 - P1 `check_file_exists`（已由 `get_file_info.exists` 覆盖，可不单独加）
 - P2 终端日志尾部（`get_terminal_output` 已有，补 `tailLines`）

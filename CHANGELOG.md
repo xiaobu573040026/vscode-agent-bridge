@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.3.0
+
+### 新增工具（9）
+
+| 工具 | 组 | 用途 |
+|---|---|---|
+| `get_diagnostics_for_symbol` | sense | 只取某符号范围内的诊断，回答"这个函数有没有错" |
+| `restart_language_server` | sense | 重启语言服务器，改配置后不用手点 |
+| `get_git_diff` | sense | 未暂存/已暂存补丁 + added/removed；无差异时给 `emptyReason` |
+| `get_blame` | sense | `git blame --line-porcelain` 解析为 line/sha/author/time/summary |
+| `list_conflicts` | sense | 扫描工作区内全部嵌套仓库（深度 ≤2）的未解决合并冲突 |
+| `replace_symbol_body` | edit | 按符号名替换整个声明体（花括号配平扫描，兼容默认参数与字符串里的 `}`） |
+| `insert_before_symbol` / `insert_after_symbol` | edit | 在符号前后插代码，回报 `atLine`/`insertedLines` |
+| `copy_file` | edit | 文件复件（`to` 必填、`overwrite` 可选、回报 `bytes`） |
+
+工具总数 25 → **34**（sense 16 / edit 14 / run 4；collaborate 9 默认关）。
+
+### 修复（实机才暴露的三处）
+
+1. **符号体解析不能依赖 provider 范围**：本工作区 `executeDocumentSymbolProvider` 返回扁平顶层
+   `SymbolInformation`（只有 `selectionRange`、没有成员）。改为花括号配平扫描（`scan-braces`）+
+   无体声明扫描（`scan-statement`），成员走两级查找。实测 `tricky`（参数默认值 + 字符串里的 `}`）
+   与 `Box.grow` 都正确。
+2. **git 仓库探测**：`vscode.git` 只扫 depth 1，`projects/vsab` 在 depth 2 → blame/conflicts 落到
+   错误的 repo。改为 `git rev-parse --show-toplevel` 直连 + 自扫目录找 `.git`。
+3. **`insert_around_symbol` 这个工具名不存在**：真实注册的是 `insert_before_symbol` 与
+   `insert_after_symbol` 两个独立工具。按单数名字调用会得到 `unknown tool`（已实测确认）。
+
+### 构建与测试
+
+- `npm run typecheck` 通过；`npm run build` → `[vsab] inlined 34 tools`。
+- `npm test` 34 条断言（工具数守卫 34）、`npm run test:cli` 11 条。
+- 实机验证：`doctor` → `server 0.3.0` / `tools: 34 available`；
+  `get_blame` 返回 `afa1be4f / 2026-12-09`；`get_git_diff` 返回真实补丁（`added:2, removed:1`）；
+  `list_conflicts` 扫到 4 个嵌套仓库（`dsh-web-host`、`xaga-root-research`、`13R_tmproot/*` 等）；
+  `insert_before_symbol`/`insert_after_symbol` 分别落到 `atLine 1` 与 `atLine 10`。
+
 ## 0.2.1
 
 三个小口子，都是「列表太长、只看关键」的场景。
