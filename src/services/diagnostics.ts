@@ -91,10 +91,16 @@ export async function collectDiagnostics(opts: {
   changedOnly?: boolean;
   maxResults?: number;
   includeUntitled?: boolean;
+  /** Keep only these diagnostic codes (e.g. ["2322", "TS6133"]). */
+  codes?: string[];
+  /** Keep only diagnostics whose message contains this text (case-insensitive). */
+  query?: string;
 }): Promise<DiagnosticsResult> {
   const folder = activeFolder();
   const wanted = new Set(opts.severities && opts.severities.length ? opts.severities : ["error", "warning", "information", "hint"]);
   const max = Math.max(1, Math.min(2000, opts.maxResults ?? 300));
+  const codeFilter = new Set(opts.codes ?? []);
+  const queryFilter = (opts.query ?? "").trim().toLowerCase();
 
   let targetUris: vscode.Uri[] | undefined;
   let note: string | undefined;
@@ -119,6 +125,14 @@ export async function collectDiagnostics(opts: {
     for (const d of list) {
       const sev = SEVERITY_LABEL[d.severity] ?? "information";
       if (!wanted.has(sev)) continue;
+      const code =
+        d.code === undefined
+          ? undefined
+          : typeof d.code === "object"
+            ? String(d.code.value)
+            : String(d.code);
+      if (codeFilter.size && (code === undefined || !codeFilter.has(code))) continue;
+      if (queryFilter && !d.message.toLowerCase().includes(queryFilter)) continue;
       totalFound += 1;
       if (items.length >= max) continue;
       items.push({
@@ -130,7 +144,7 @@ export async function collectDiagnostics(opts: {
         severity: sev,
         message: d.message,
         source: d.source,
-        code: d.code === undefined ? undefined : typeof d.code === "object" ? String(d.code.value) : String(d.code),
+        code,
       });
     }
   };

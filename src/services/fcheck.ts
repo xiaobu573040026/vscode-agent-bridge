@@ -49,7 +49,7 @@ export interface RunAndCheckOptions {
   defaultCwd?: string;
   /** Reveals the given workspace-relative files in the editor before sampling, because
    *  the language service reports nothing for a file no editor and no tsconfig owns. */
-  ensureOpen?: (files: string[]) => Promise<void>;
+  ensureOpen?: (files: string[]) => Promise<number>;
   files?: string[];
   changedOnly?: boolean;
   settleMs?: number;
@@ -69,6 +69,7 @@ export interface RunAndCheckResult {
     files?: string[];
     changedOnly: boolean;
     settledMs: number;
+    opened: number;
     severities: SeverityName[];
   };
   before: { total: number };
@@ -210,9 +211,10 @@ export async function runAndCheck(
   const runCwd = opts.cwd ?? opts.defaultCwd;
 
   trace('enter', { surface, files, changedOnly, timeoutMs });
+  let openedFiles = 0;
   if (files && opts.ensureOpen) {
     try {
-      await opts.ensureOpen(files);
+      openedFiles = await opts.ensureOpen(files);
       // A file that was just revealed still waits for the language service to schedule it.
       await new Promise((resolve) => setTimeout(resolve, 800));
       trace('opened');
@@ -322,7 +324,7 @@ export async function runAndCheck(
     durationMs,
     executedIn,
     output: capped,
-    scope: { files, changedOnly, settledMs, severities },
+    scope: { files, changedOnly, settledMs, opened: openedFiles, severities },
     before: { total: before.items.length },
     introduced: introduced.slice(0, maxResults),
     fixed: fixed.slice(0, maxResults),

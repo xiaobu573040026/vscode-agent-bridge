@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.1
+
+三个小口子，都是「列表太长、只看关键」的场景。
+
+### 改进
+
+- `get_diagnostics` 支持 `codes`（按诊断码，如 `["2322"]`）与 `query`（按消息文本，忽略大小写）过滤：
+  项目级几百条诊断可以收敛成"只看这一类错误"。过滤在计数之前生效，`total` 也按过滤后算。
+- `get_terminal_output` 支持 `tailLines`：按行取最后 N 行，长日志的结尾结论不会被字节截断劈开；返回值新增 `lines` 报实际行数。
+### 修复
+
+- `run_and_check` 的 `files` 之前用静默打开的方式揭示文件：文档进了 `workspace.textDocuments`，
+  但语言扩展只在文件真的出现在编辑器里时才激活，于是差分恒为空——这是最坏的"假通过"。
+  现在改用 `vscode.open`（等价用户点击打开），并在 `scope.opened` 报出本次揭示的文件数。
+  实测同一文件：静默打开 `opened 1 / introduced 0 / settled 6600`，`vscode.open` 后
+  `opened 1 / introduced 1 / settled 3400`。
+
+### 说明
+
+- 多根工作区：确认按管道归属——每个 workspace folder 有独立的 RpcHost 与 `workspaceFolder` 上下文，
+  客户端连到哪个根就受哪个根的工作区边界约束，不是靠"活动编辑器猜"。
+
 ## 0.2.0
 
 核心是「改完自己验收」：新增 `run_and_check`，把「跑命令」和「诊断差分」合成一次调用，让智能体在改完代码后立刻知道

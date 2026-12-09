@@ -50,10 +50,16 @@ export const runTools: ToolDefinition[] = [
       properties: {
         name: { type: "string", description: "终端名。省略则取最近的一个。" },
         maxChars: { type: "number", default: 8000 },
+        tailLines: { type: "number", description: "只保留最后 N 行（看长日志的结尾结论）。" },
       },
       additionalProperties: false,
     },
-    handler: async (args) => svc().output(args.name as string | undefined, (args.maxChars as number) ?? 8000),
+    handler: async (args) =>
+      svc().output(
+        args.name as string | undefined,
+        (args.maxChars as number) ?? 8000,
+        args.tailLines as number | undefined,
+      ),
   },
   {
     name: "list_terminals",
@@ -108,12 +114,13 @@ export const runTools: ToolDefinition[] = [
     handler: async (args, ctx) => {
       try {
         const root = ctx.workspaceFolder?.uri.fsPath;
-        const ensureOpen = async (relFiles: string[]): Promise<void> => {
-          if (!root) return;
+        const ensureOpen = async (relFiles: string[]): Promise<number> => {
+          if (!root) return 0;
           const opened = new Set(
             vscode.workspace.textDocuments.map((doc) => doc.uri.fsPath.toLowerCase()),
           );
           const limit = Math.min(relFiles.length, 8);
+          let openedNow = 0;
           for (let index = 0; index < limit; index += 1) {
             const abs = path.resolve(root, relFiles[index]);
             if (opened.has(abs.toLowerCase())) continue;
@@ -124,14 +131,22 @@ export const runTools: ToolDefinition[] = [
               writeFileSync(abs, "", "utf8");
             }
             try {
-              await vscode.window.showTextDocument(vscode.Uri.file(abs), {
-                preview: true,
-                preserveFocus: true,
-              });
+              // `vscode.open` is what a user click does: it creates an editor, which is what
+              // activates the language extension. Opening the document silently is not enough
+              // -- the TypeScript extension only starts for a file shown in an editor, so a
+              // silent open yields no diagnostics at all.
+              await vscode.commands.executeCommand("vscode.open", vscode.Uri.file(abs));
+              openedNow += 1;
             } catch {
-              // The file may be gone or unreadable; the diagnostic diff still works.
+              try {
+                await vscode.workspace.openTextDocument(vscode.Uri.file(abs));
+                openedNow += 1;
+              } catch {
+                // The file may be gone or unreadable; the diagnostic diff still works.
+              }
             }
           }
+          return openedNow;
         };
         return await runAndCheck(
           svc(),

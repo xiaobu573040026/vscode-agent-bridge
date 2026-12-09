@@ -306,15 +306,24 @@ export class TerminalService {
     };
   }
 
-  output(name?: string, maxChars = 8000): { terminal: string; running: boolean; exitCode?: number; output: string } {
+  output(
+    name?: string,
+    maxChars = 8000,
+    tailLines?: number,
+  ): { terminal: string; running: boolean; exitCode?: number; output: string; lines: number } {
     const target = name ? this.captures.get(name) : [...this.captures.values()].sort((a, b) => b.startedAt - a.startedAt)[0];
-    if (!target) return { terminal: name ?? "", running: false, output: "" };
+    if (!target) return { terminal: name ?? "", running: false, output: "", lines: 0 };
     const text = target.chunks.join("");
+    // A build log is far cheaper to read by its tail than to scroll; cutting by line
+    // keeps a report's last summary block intact where a byte cut would split it.
+    const keep = tailLines && tailLines > 0 ? text.split(/\r?\n/).slice(-Math.min(tailLines, 20000)) : undefined;
+    const selected = keep ? keep.join("\n") : text;
     return {
       terminal: target.name,
       running: target.running,
       exitCode: target.exitCode,
-      output: text.slice(-Math.max(500, Math.min(200000, maxChars))),
+      output: selected.slice(-Math.max(500, Math.min(200000, maxChars))),
+      lines: keep ? keep.length : text.split(/\r?\n/).length,
     };
   }
 

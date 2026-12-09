@@ -25,6 +25,12 @@ export const senseTools: ToolDefinition[] = [
         },
         changedOnly: { type: "boolean", description: "只扫描 git status 报告的文件。", default: false },
         maxResults: { type: "number", description: "返回条目上限（默认 300）。", default: 300 },
+        codes: {
+          type: "array",
+          items: { type: "string" },
+          description: "只保留这些诊断码（如 [\"2322\", \"6133\"]）；不同语言服务的码格式不同。",
+        },
+        query: { type: "string", description: "只保留消息里含这段文字的诊断（忽略大小写）。" },
       },
       additionalProperties: false,
     },
@@ -34,6 +40,8 @@ export const senseTools: ToolDefinition[] = [
         severities: args.severities as never,
         changedOnly: args.changedOnly as boolean | undefined,
         maxResults: args.maxResults as number | undefined,
+        codes: args.codes as string[] | undefined,
+        query: args.query as string | undefined,
       });
       return formatDiagnostics(result);
     },
