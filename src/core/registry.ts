@@ -204,7 +204,11 @@ export class ToolRegistry {
   private async approved(def: ToolDefinition, args: Record<string, unknown>, ctx: ToolContext): Promise<boolean> {
     const mode = ctx.approvalMode ?? "destructive-only";
     if (mode === "never") return true;
-    const gated = mode === "always" ? def.dangerous || def.group === "edit" || def.group === "run" : def.dangerous;
+    // "destructive-only" leaves the run group to hardGate(): that gate already judged
+    // the shell text itself, and asking twice made every `npm test` sit on a
+    // notification that nobody answers in an agent session.
+    const gated =
+      mode === "always" ? def.dangerous || def.group === "edit" || def.group === "run" : def.dangerous && def.group !== "run";
     if (!gated) return true;
     return ctx.requireApproval(def.name + " " + summarizeArgs(args));
   }

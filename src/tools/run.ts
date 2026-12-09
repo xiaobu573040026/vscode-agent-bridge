@@ -1,3 +1,7 @@
+import * as vscode from "vscode";
+import path from "node:path";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { runAndCheck, type RunAndCheckOptions } from "../services/fcheck";
 import type { TerminalService } from "../services/terminal";
 import type { ToolDefinition } from "../core/types";
 
@@ -26,7 +30,7 @@ export const runTools: ToolDefinition[] = [
       type: "object",
       properties: {
         command: { type: "string", description: "要执行的命令行。" },
-        cwd: { type: "string", description: "工作目录，默认工作区根。" },
+        cwd: { type: "string", description: "工作目录，默认工作区根（不是 VS Code 安装目录）。" },
         name: { type: "string", description: "终端名；复用同名可把历史留在同一个终端里。" },
         timeoutMs: { type: "number", default: 120000 },
         show: { type: "boolean", default: true },
@@ -58,5 +62,91 @@ export const runTools: ToolDefinition[] = [
     description: "列出由智能体桥管理的终端，含运行状态与已捕获的字节数。",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     handler: async () => ({ terminals: svc().list() }),
+  },
+  {
+    name: "run_and_check",
+    group: "run",
+    title: "执行并自检诊断",
+    description:
+      "在集成终端跑命令，然后对比命令前后的语言服务诊断，返回 exitCode、输出、新增诊断（introduced）、" +
+      "被消除的诊断（fixed）与剩余总数。默认只检查 git 变更的文件，也可用 files 精确限定。" +
+      "这是自验闭环：改完代码跑一次就知道自己有没有把东西弄坏，不用再手动 get_diagnostics 拼对。",
+    dangerous: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        command: { type: "string", description: "要执行的命令行。" },
+        cwd: { type: "string", description: "工作目录，默认工作区根。" },
+        name: { type: "string", description: "终端名；复用同名可把历史留在同一个终端里。" },
+        timeoutMs: { type: "number", default: 120000 },
+        show: { type: "boolean", default: true },
+        files: {
+          type: "array",
+          items: { type: "string" },
+          description: "只检查这些文件（工作区相对或绝对路径）；给定时不再走 git 变更集。",
+        },
+        changedOnly: {
+          type: "boolean",
+          default: true,
+          description: "未给 files 时是否只看 git 变更文件；false 则看全工作区。",
+        },
+        settleMs: {
+          type: "number",
+          default: 2500,
+          description: "命令结束后最少等语言服务刷新诊断的毫秒数（上限 8000）；诊断看起来没变时会自动再等最多 5000ms。",
+        },
+        maxResults: { type: "number", default: 80 },
+        severities: {
+          type: "array",
+          items: { type: "string", enum: ["error", "warning", "information", "hint"] },
+          description: "要对比的诊断级别，默认 [error, warning]。",
+        },
+      },
+      required: ["command"],
+      additionalProperties: false,
+    },
+    handler: async (args, ctx) => {
+      try {
+        const root = ctx.workspaceFolder?.uri.fsPath;
+        const ensureOpen = async (relFiles: string[]): Promise<void> => {
+          if (!root) return;
+          const opened = new Set(
+            vscode.workspace.textDocuments.map((doc) => doc.uri.fsPath.toLowerCase()),
+          );
+          const limit = Math.min(relFiles.length, 8);
+          for (let index = 0; index < limit; index += 1) {
+            const abs = path.resolve(root, relFiles[index]);
+            if (opened.has(abs.toLowerCase())) continue;
+            // A file that does not exist yet cannot be revealed, and an unrevealed file
+            // gets no diagnostics — the command that creates it would look invisible.
+            if (!existsSync(abs)) {
+              mkdirSync(path.dirname(abs), { recursive: true });
+              writeFileSync(abs, "", "utf8");
+            }
+            try {
+              await vscode.window.showTextDocument(vscode.Uri.file(abs), {
+                preview: true,
+                preserveFocus: true,
+              });
+            } catch {
+              // The file may be gone or unreadable; the diagnostic diff still works.
+            }
+          }
+        };
+        return await runAndCheck(
+          svc(),
+          {
+            ...(args as unknown as RunAndCheckOptions),
+            defaultCwd: root,
+            ensureOpen,
+          },
+          ctx.signal,
+        );
+      } catch (error) {
+        // Name the tool in the failure: the dispatcher returns "message" only, and a bare
+        // "terminal service is not initialised" does not say which call produced it.
+        throw new Error("run_and_check 失败：" + (error instanceof Error ? error.message : String(error)));
+      }
+    },
   },
 ];

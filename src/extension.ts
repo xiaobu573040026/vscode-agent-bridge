@@ -76,8 +76,21 @@ function makeHost(folder?: vscode.WorkspaceFolder): RpcHost {
         async requireApproval(reason: string): Promise<boolean> {
           const mode = config().get<string>("security.approvalMode", "destructive-only");
           if (mode === "never") return true;
-          const pick = await vscode.window.showWarningMessage("智能体桥: " + reason, { modal: false }, "允许", "拒绝");
-          return pick === "允许";
+          // A notification nobody answers never resolves, so an agent session used to
+          // hang until the MCP client gave up. Answer for the human after a bound and
+          // report the refusal explicitly instead of stalling silently.
+          const timeoutMs = Math.max(0, config().get<number>("security.approvalTimeoutMs", 60000));
+          const pick = vscode.window.showWarningMessage("智能体桥: " + reason, { modal: false }, "允许", "拒绝");
+          if (!timeoutMs) return (await pick) === "允许";
+          const answered = await Promise.race([
+            pick,
+            new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), timeoutMs)),
+          ]);
+          if (answered === undefined) {
+            log("approval timed out after " + timeoutMs + "ms: " + reason);
+            return false;
+          }
+          return answered === "允许";
         },
       };
     },

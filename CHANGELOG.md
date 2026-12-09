@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.2.0
+
+核心是「改完自己验收」：新增 `run_and_check`，把「跑命令」和「诊断差分」合成一次调用，让智能体在改完代码后立刻知道
+自己引入了哪些错误、清掉了哪些。实机接通过程中挖出四个真实缺陷，全部修在本版。
+
+### 新增工具 `run_and_check`
+
+- 一次调用完成：跑命令（默认宿主子进程，`surface: "terminal"` 可改走集成终端供人看）→ 等语言服务刷新 →
+  对 `files` 或 git 变更集做诊断快照 → 返回 `exitCode`、`introduced`、`fixed`、`remaining`。
+- 三段差分按 `severity|file|line|col|code|message` 做键，同一行内容变化算新诊断。
+- 命令失败不等于改错：`note` 区分「退出码非 0（诊断只反映当前状态）」与「成功且没有新增诊断」。
+
+### 修复（实机才暴露的四个）
+
+- **破坏性确认会永久挂起**：`destructive-only` 模式下任何 `dangerous: true` 工具都要人工确认，而 `requireApproval` 用的是
+  非模态通知——没人点就永不 resolve，客户端只看到超时。现在 `run` 组交给 `hardGate()` 独占判定（它已经检查过命令文本），
+  其余危险工具走 `security.approvalTimeoutMs`（默认 60000，0 表示无限），超时记录日志并返回拒绝。
+- **`cwd` 解析到 VS Code 安装目录**：extension host 的进程 cwd 是 `...\Microsoft VS Code`，相对路径的 `node foo.mjs` 直接
+  `Cannot find module`。现在默认 `cwd` 取工作区根（`defaultCwd`），显式 `cwd` 仍优先。
+- **诊断只对「被编辑器拥有」的文件存在**：未打开、又不在任何 tsconfig 里的文件，语言服务一条诊断都不报，于是 `introduced`
+  永远是空——最坏的一种「假通过」。现在采样前把 `files` 逐个在编辑器里以 preview 方式揭示（最多 8 个），不存在的先建空文件。
+- **外部写盘到诊断刷新之间有延迟**：`settleMs` 之外加了自动追等——快照与 `before` 完全相同时继续每 400ms 重采，最多再等 5000ms，
+  `scope.settledMs` 报出实际等待。默认等待从 1200 提到 2500。
+
+### 构建与测试
+
+- `npm run test` 34 条断言、`npm run test:cli` 通过；`npm run build` 输出 `[vsab] inlined 34 tools`。
+- 冷启动实测 21.3 / 26.5 / 27.0 / 28.0 / 31.2 / 48.2 / 51.4s 波动很大，`doctor --spawn-timeout 120000` 加最多 3 次重试是可靠组合。
+- 打包 96.45 KB / 11 files；`doctor` 报 `server 0.2.0, tools 25 available`。
+
 ## 0.1.9
 
 照上游 Scout 报告补能力，但每条都做成上游没有的形状：读取类工具全部走 `workspace.fs`（远程/虚拟工作区行为一致）、

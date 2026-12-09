@@ -184,6 +184,7 @@ VS Code 1.149.0 / Windows 11 / Node 24，扩展装进真实编辑器后逐项调
 
 | 工具 | 危险 | 说明 |
 | --- | --- | --- |
+| `run_and_check` | ⚠️ | 跑命令 + 诊断差分：回 `introduced`/`fixed`/`remaining`，改完代码立刻知道有没有弄坏（默认宿主子进程，`surface: "terminal"` 可走终端） |
 | `execute_command` | ⚠️ | 在集成终端里执行，人看得见，回传输出与退出码 |
 | `get_terminal_output` | | 读取捕获的输出（已去 ANSI） |
 | `list_terminals` | | 列出受管终端 |
