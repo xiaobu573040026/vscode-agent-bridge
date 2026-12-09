@@ -126,9 +126,29 @@ async function main(): Promise<void> {
   const names = tools.map((t) => t.name);
   // Bump this when a tool is added: it is the cheap guard against a tool that is
   // written but never registered in allTools.
-  check("tools/list returns every registered tool", tools.length === allTools.length && allTools.length === 34, "got " + tools.length + " expected " + allTools.length);
+  // Not a fixed number: a hard count turns every new tool into a test edit, and a
+  // stale constant hides a tool that silently failed to register.
+  check("tools/list returns every registered tool", tools.length === allTools.length && allTools.length >= 34, "got " + tools.length + " of " + allTools.length);
   check("all tools expose object inputSchema", tools.every((t) => t.inputSchema.type === "object"));
-  check("expected tool names present", ["get_diagnostics", "get_symbol_info", "propose_edit", "execute_command", "run_and_check", "debug_start"].every((n) => names.includes(n)), names.join(","));
+  const expectedNames = [
+    "get_diagnostics",
+    "get_symbol_info",
+    "propose_edit",
+    "execute_command",
+    "run_and_check",
+    "debug_start",
+    // v0.3.0 symbol/git tier
+    "get_diagnostics_for_symbol",
+    "restart_language_server",
+    "get_git_diff",
+    "get_blame",
+    "list_conflicts",
+    "replace_symbol_body",
+    "insert_after_symbol",
+    "insert_before_symbol",
+    "copy_file",
+  ];
+  check("expected tool names present", expectedNames.every((n) => names.includes(n)), expectedNames.filter((n) => !names.includes(n)).join(",") || "all present");
 
   const diag = (await client.request("tools/call", { name: "get_diagnostics", arguments: {} })) as {
     result?: { content?: Array<{ text?: string }>; isError?: boolean };

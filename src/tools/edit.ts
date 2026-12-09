@@ -5,6 +5,7 @@ import { codeActions } from "../services/codeactions";
 import { createFile, renameFile } from "../services/files";
 import { openFiles } from "../services/nav";
 import { renameSymbol } from "../services/symbols";
+import { insertAroundSymbol, replaceSymbolBody } from "../services/symboledit";
 import { relPath, resolveFileUri } from "../services/workspace";
 import type { ToolDefinition } from "../core/types";
 
@@ -373,5 +374,127 @@ export const editTools: ToolDefinition[] = [
         apply: args.apply as boolean | undefined,
         title: args.title as string | undefined,
       }),
+  },
+  {
+    name: "replace_symbol_body",
+    group: "edit",
+    title: "按符号替换声明",
+    description:
+      "用符号名替换整个声明（签名 + 函数体），不用数行号。行号在文件变动后必然失效，" +
+      "而符号范围由语言服务给出，改错范围会整段删掉下一个函数——这是行号编辑最贵的错。" +
+      "同名符号有多个时直接报错并列出候选，需用 occurrence 指定（0 起）。",
+    dangerous: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        file: { type: "string" },
+        symbol: { type: "string", description: "符号路径，如 \"Class.method\" 或顶层函数名。" },
+        body: { type: "string", description: "新的完整声明文本（含签名与函数体）。" },
+        occurrence: { type: "number", description: "同名候选里取第几个（0 起）；省略则要求唯一匹配。" },
+      },
+      required: ["file", "symbol", "body"],
+      additionalProperties: false,
+    },
+    handler: async (args, ctx) => {
+      const result = await replaceSymbolBody({
+        file: args.file as string,
+        symbol: args.symbol as string,
+        body: args.body as string,
+        occurrence: args.occurrence as number | undefined,
+      });
+      ctx.log("replace_symbol_body " + result.file + " " + result.symbol.path + " lines " + result.replacedLines.from + "-" + result.replacedLines.to);
+      return result;
+    },
+  },
+  {
+    name: "insert_after_symbol",
+    group: "edit",
+    title: "在符号后插入",
+    description: "在某个符号声明结束之后插入文本（新函数、新导出、下一个方法）。不需要知道行号。",
+    dangerous: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        file: { type: "string" },
+        symbol: { type: "string" },
+        text: { type: "string", description: "要插入的文本（可多行）。" },
+        occurrence: { type: "number" },
+      },
+      required: ["file", "symbol", "text"],
+      additionalProperties: false,
+    },
+    handler: async (args) =>
+      insertAroundSymbol({
+        file: args.file as string,
+        symbol: args.symbol as string,
+        text: args.text as string,
+        where: "after",
+        occurrence: args.occurrence as number | undefined,
+      }),
+  },
+  {
+    name: "insert_before_symbol",
+    group: "edit",
+    title: "在符号前插入",
+    description: "在某个符号声明之前插入文本（import、辅助函数、文档注释）。不需要知道行号。",
+    dangerous: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        file: { type: "string" },
+        symbol: { type: "string" },
+        text: { type: "string" },
+        occurrence: { type: "number" },
+      },
+      required: ["file", "symbol", "text"],
+      additionalProperties: false,
+    },
+    handler: async (args) =>
+      insertAroundSymbol({
+        file: args.file as string,
+        symbol: args.symbol as string,
+        text: args.text as string,
+        where: "before",
+        occurrence: args.occurrence as number | undefined,
+      }),
+  },
+  {
+    name: "copy_file",
+    group: "edit",
+    title: "复制文件",
+    description:
+      "按字节复制文件（父目录自动创建）。默认拒绝覆盖已存在的目标；" +
+      "与 rename_file 不同，源文件保留。",
+    dangerous: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        file: { type: "string", description: "源文件路径。" },
+        to: { type: "string", description: "目标路径。" },
+        overwrite: { type: "boolean", description: "允许覆盖目标，默认 false。", default: false },
+      },
+      required: ["file", "to"],
+      additionalProperties: false,
+    },
+    handler: async (args) => {
+      const from = resolveFileUri(args.file as string);
+      const to = resolveFileUri(args.to as string);
+      if (from.toString() === to.toString()) throw new Error("源与目标是同一个路径");
+      if (args.overwrite !== true) {
+        let exists = false;
+        try {
+          await vscode.workspace.fs.stat(to);
+          exists = true;
+        } catch {
+          exists = false;
+        }
+        if (exists) throw new Error(relPath(to) + " 已存在；要覆盖请传 overwrite:true");
+      }
+      const bytes = await vscode.workspace.fs.readFile(from);
+      const parent = vscode.Uri.joinPath(to, "..");
+      await vscode.workspace.fs.createDirectory(parent);
+      await vscode.workspace.fs.writeFile(to, bytes);
+      return { copied: true, from: relPath(from), to: relPath(to), bytes: bytes.length };
+    },
   },
 ];

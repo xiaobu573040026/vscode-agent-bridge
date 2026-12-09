@@ -2,7 +2,7 @@
   "name": "vscode-agent-bridge",
   "displayName": "VSCode 智能体桥",
   "description": "把 VS Code 变成 AI 智能体的语义后端：LSP 诊断、符号导航、跨文件重命名、终端执行、调试，以及带人工确认的 diff 审阅；支持 stdio、streamable HTTP 与命名管道三种传输。",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "publisher": "vsab",
   "repository": {
     "type": "git",
@@ -185,6 +185,7 @@
     "build:test": "esbuild test/smoke.ts --bundle --platform=node --format=cjs --alias:vscode=./test/vscode-mock.ts --outfile=dist-test/smoke.cjs",
     "test": "npm run build && npm run build:test && node dist-test/smoke.cjs",
     "test:cli": "node test/cli-test.mjs",
+    "test:offline": "npm run build && node test/cli-offline-test.mjs",
     "package": "npm run build && npx @vscode/vsce package --no-dependencies",
     "typecheck": "tsc --noEmit"
   },

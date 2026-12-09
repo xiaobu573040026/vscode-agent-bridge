@@ -2,7 +2,9 @@ import * as vscode from "vscode";
 import { collectDiagnostics, formatDiagnostics } from "../services/diagnostics";
 import { documentOutline, references, symbolInfo, workspaceSymbols } from "../services/symbols";
 import { fileInfo, findFiles, listDirectory, readFiles, searchText } from "../services/fsview";
-import { activeFolder, relPath } from "../services/workspace";
+import { resolveSymbol, symbolsAtLine } from "../services/symboledit";
+import { gitBlame, gitConflicts, gitDiff } from "../services/git";
+import { activeFolder, relPath, resolveFileUri } from "../services/workspace";
 import { pipePath } from "../transport/pipe-name";
 import type { ToolDefinition } from "../core/types";
 
@@ -284,5 +286,162 @@ export const senseTools: ToolDefinition[] = [
     },
     handler: async (args) =>
       readFiles(args.files as never, (args.maxTotalChars as number) ?? 60000),
+  },
+  {
+    name: "get_diagnostics_for_symbol",
+    group: "sense",
+    title: "按符号取诊断",
+    description:
+      "把诊断按符号聚合：给出文件与该符号（或某一行）的声明范围，只返回落在该范围内的诊断。" +
+      "定位\"这个函数为什么全是红波浪线\"时，比整文件诊断少几十条噪声。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        file: { type: "string", description: "文件路径。" },
+        symbol: { type: "string", description: "符号路径，如 \"Class.method\"；与 line 二选一。" },
+        line: { type: "number", description: "行号（1 起）；不给 symbol 时按此行找最内层符号。" },
+        occurrence: { type: "number", description: "同名符号有多个时指定第几个（从 0 起）。" },
+        severities: {
+          type: "array",
+          items: { type: "string", enum: ["error", "warning", "information", "hint"] },
+        },
+      },
+      required: ["file"],
+      additionalProperties: false,
+    },
+    handler: async (args) => {
+      const file = args.file as string;
+      let spans;
+      if (args.symbol !== undefined) {
+        const target = await resolveSymbol(file, args.symbol as string, args.occurrence as number | undefined);
+        spans = [target.span];
+      } else if (args.line !== undefined) {
+        spans = await symbolsAtLine(file, args.line as number);
+        if (!spans.length) throw new Error("第 " + args.line + " 行不在任何符号范围内");
+        spans = [spans[0]];
+      } else {
+        throw new Error("需要 symbol 或 line 之一");
+      }
+      const span = spans[0]!;
+      const result = await collectDiagnostics({
+        filePaths: [file],
+        severities: args.severities as never,
+        maxResults: 5000,
+      });
+      const inside = result.items.filter((d) => d.line >= span.startLine && d.endLine <= span.endLine);
+      return {
+        file: relPath(resolveFileUri(file)),
+        symbol: span,
+        count: inside.length,
+        fileTotal: result.totalFound,
+        diagnostics: inside.map((d) => ({
+          line: d.line,
+          column: d.column,
+          severity: d.severity,
+          code: d.code,
+          message: d.message,
+        })),
+        note: inside.length
+          ? undefined
+          : "该符号范围内没有诊断。若预期有：文件可能未在编辑器打开（语言服务不会为其计算诊断），或该语言服务未启动。",
+      };
+    },
+  },
+  {
+    name: "restart_language_server",
+    group: "sense",
+    title: "重启语言服务",
+    description:
+      "重启某个语言服务（默认按活动文件的语言猜）。改了 tsconfig/依赖/生成类型后语言服务会缓存旧状态，" +
+      "重启比继续读旧诊断可靠。可选 languageId 指定语言（typescript/javascript/python/java/...）；" +
+      "没有已知命令时返回候选命令清单，由调用方决定。",
+    dangerous: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        languageId: { type: "string", description: "语言 id，如 typescript；省略则用活动编辑器语言。" },
+        command: { type: "string", description: "直接指定要执行的命令（跳过发现）。" },
+      },
+      additionalProperties: false,
+    },
+    handler: async (args) => {
+      const known: Record<string, string> = {
+        typescript: "typescript.restartTsServer",
+        javascript: "typescript.restartTsServer",
+      };
+      const wanted = (args.languageId as string | undefined) ?? vscode.window.activeTextEditor?.document.languageId;
+      let command = args.command as string | undefined;
+      if (!command && wanted && known[wanted]) command = known[wanted];
+      if (!command) {
+        const all = await vscode.commands.getCommands(true);
+        const candidates = all.filter((c) => /restart/i.test(c) && /(server|language|ts|ls)/i.test(c)).slice(0, 30);
+        if (!candidates.length) {
+          throw new Error("找不到可用的重启语言服务命令（languageId=" + (wanted ?? "unknown") + "）");
+        }
+        return {
+          restarted: false,
+          languageId: wanted,
+          reason: "该语言没有已知的重启命令；请从 candidates 里挑一个用 command 参数再调一次",
+          candidates,
+        };
+      }
+      await vscode.commands.executeCommand(command);
+      return { restarted: true, languageId: wanted, command };
+    },
+  },
+  {
+    name: "get_git_diff",
+    group: "sense",
+    title: "git diff",
+    description:
+      "取 diff 补丁文本（默认未暂存；staged=true 取已暂存）。走 VS Code 内置 git 扩展，" +
+      "因此能看到编辑器已知的改动状态；改动还在未保存缓冲里时会明确说明，而不是返回空。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        file: { type: "string", description: "只取这个文件；省略取整个仓库。" },
+        staged: { type: "boolean", description: "true 取已暂存（index vs HEAD）。", default: false },
+        maxChars: { type: "number", description: "补丁字符上限（默认 20000）。", default: 20000 },
+      },
+      additionalProperties: false,
+    },
+    handler: async (args) =>
+      gitDiff({
+        file: args.file as string | undefined,
+        staged: args.staged as boolean | undefined,
+        maxChars: args.maxChars as number | undefined,
+      }),
+  },
+  {
+    name: "get_blame",
+    group: "sense",
+    title: "git blame",
+    description:
+      "逐行的提交、作者与日期（--line-porcelain，输出与语言环境无关）。默认前 200 行；" +
+      "看\"这段为什么长这样\"时先 blame 再决定问谁。文件有未保存改动会直接拒绝（blame 只能看到磁盘内容）。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        file: { type: "string" },
+        startLine: { type: "number", description: "起始行（1 起，默认 1）。" },
+        endLine: { type: "number", description: "结束行（含），默认 startLine + 199。" },
+      },
+      required: ["file"],
+      additionalProperties: false,
+    },
+    handler: async (args) =>
+      gitBlame({
+        file: args.file as string,
+        startLine: args.startLine as number | undefined,
+        endLine: args.endLine as number | undefined,
+      }),
+  },
+  {
+    name: "list_conflicts",
+    group: "sense",
+    title: "列出合并冲突",
+    description: "列出当前仓库里处于合并冲突状态的文件（工作区与暂存区两处都看）。",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    handler: async () => gitConflicts(),
   },
 ];
