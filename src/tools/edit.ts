@@ -6,6 +6,7 @@ import { createFile, renameFile } from "../services/files";
 import { openFiles } from "../services/nav";
 import { renameSymbol } from "../services/symbols";
 import { insertAroundSymbol, replaceSymbolBody } from "../services/symboledit";
+import { gitStage } from "../services/git";
 import { relPath, resolveFileUri } from "../services/workspace";
 import type { ToolDefinition } from "../core/types";
 
@@ -496,5 +497,33 @@ export const editTools: ToolDefinition[] = [
       await vscode.workspace.fs.writeFile(to, bytes);
       return { copied: true, from: relPath(from), to: relPath(to), bytes: bytes.length };
     },
+  },
+  {
+    name: "git_stage",
+    title: "暂存 / 取消暂存",
+    description: "把一个或多个路径加入 git 索引（unstage:true 则取消暂存）。会改仓库状态，需审批。",
+    group: "edit",
+    dangerous: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        repo: { type: "string", description: "仓库路径（工作区相对或绝对）；省略用工作区根。" },
+        paths: {
+          type: "array",
+          items: { type: "string" },
+          description: "仓库相对的路径列表；省略则整仓库（stage 用 add -A，unstage 用 reset HEAD）。",
+        },
+        unstage: { type: "boolean", description: "true 取消暂存（git reset HEAD）。" },
+        maxEntries: { type: "number", description: "返回的状态明细条数，默认 200，上限 2000。" },
+      },
+      additionalProperties: false,
+    },
+    handler: async (args) =>
+      gitStage({
+        repo: args.repo as string | undefined,
+        paths: args.paths as string[] | undefined,
+        unstage: args.unstage as boolean | undefined,
+        maxEntries: args.maxEntries as number | undefined,
+      }),
   },
 ];

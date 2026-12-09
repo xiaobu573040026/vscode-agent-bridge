@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import { collectDiagnostics, formatDiagnostics } from "../services/diagnostics";
-import { documentOutline, references, symbolDocumentation, symbolInfo, workspaceSymbols } from "../services/symbols";
+import { callHierarchy, documentLinks, documentOutline, references, signatureHelp, symbolDocumentation, symbolInfo, workspaceSymbols } from "../services/symbols";
 import { fileInfo, findFiles, listDirectory, readFiles, searchText } from "../services/fsview";
 import { resolveSymbol, symbolsAtLine } from "../services/symboledit";
 import { gitBlame, gitConflicts, gitDiff, gitStatus } from "../services/git";
@@ -502,5 +502,78 @@ export const senseTools: ToolDefinition[] = [
     },
     handler: async (args) =>
       gitStatus({ repo: args.repo as string | undefined, maxEntries: args.maxEntries as number | undefined }),
+  },
+  {
+    name: "get_call_hierarchy",
+    title: "调用层级",
+    description: "谁调用这个符号（incoming）或它调用了谁（outgoing），跨文件结构化返回，比文本搜索可靠。",
+    group: "sense",
+    inputSchema: {
+      type: "object",
+      properties: {
+        file: { type: "string", description: "文件路径（工作区相对或绝对）。" },
+        symbol: { type: "string", description: "符号名，如 gitStatus 或 Class.method；与 line 二选一。" },
+        occurrence: { type: "number", description: "同名符号取第几个（0 起）。" },
+        line: { type: "number", description: "行号（1 起）；不给 symbol 时用。" },
+        character: { type: "number", description: "列号（1 起）；省略则跳过声明关键字。" },
+        direction: { type: "string", enum: ["incoming", "outgoing"], description: "incoming=谁调用它，outgoing=它调用谁。默认 incoming。" },
+        maxResults: { type: "number", description: "最多返回多少条调用边，默认 50，上限 200。" },
+      },
+      required: ["file"],
+      additionalProperties: false,
+    },
+    handler: async (args) =>
+      callHierarchy({
+        file: args.file as string,
+        symbol: args.symbol as string | undefined,
+        occurrence: args.occurrence as number | undefined,
+        line: args.line as number | undefined,
+        character: args.character as number | undefined,
+        direction: (args.direction as "incoming" | "outgoing" | undefined) ?? "incoming",
+        maxResults: args.maxResults as number | undefined,
+      }),
+  },
+  {
+    name: "get_signature_help",
+    title: "参数提示",
+    description: "光标处调用的参数列表：签名、参数名、当前参数位置。写代码时不用猜参数顺序。",
+    group: "sense",
+    inputSchema: {
+      type: "object",
+      properties: {
+        file: { type: "string", description: "文件路径（工作区相对或绝对）。" },
+        symbol: { type: "string", description: "符号名；给 symbol 时定位到声明首行（通常还得配 line 落在调用处）。" },
+        occurrence: { type: "number", description: "同名符号取第几个（0 起）。" },
+        line: { type: "number", description: "行号（1 起），应落在调用括号内。" },
+        character: { type: "number", description: "列号（1 起）；省略则跳过声明关键字。" },
+      },
+      required: ["file"],
+      additionalProperties: false,
+    },
+    handler: async (args) =>
+      signatureHelp({
+        file: args.file as string,
+        symbol: args.symbol as string | undefined,
+        occurrence: args.occurrence as number | undefined,
+        line: args.line as number | undefined,
+        character: args.character as number | undefined,
+      }),
+  },
+  {
+    name: "get_document_links",
+    title: "文件内链接",
+    description: "文件里所有可跳转的链接（import 说明符、语言服务认识的 URL），带解析目标。",
+    group: "sense",
+    inputSchema: {
+      type: "object",
+      properties: {
+        file: { type: "string", description: "文件路径（工作区相对或绝对）。" },
+        maxResults: { type: "number", description: "最多返回多少条，默认 100，上限 500。" },
+      },
+      required: ["file"],
+      additionalProperties: false,
+    },
+    handler: async (args) =>
+      documentLinks({ file: args.file as string, maxResults: args.maxResults as number | undefined }),
   },
 ];

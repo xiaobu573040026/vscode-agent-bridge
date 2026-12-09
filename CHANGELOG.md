@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.5.0
+
+### 新增工具（4）
+
+| 工具 | 组 | 用途 |
+|---|---|---|
+| `get_call_hierarchy` | sense | 谁调用它（`incoming`）/ 它调用谁（`outgoing`），跨文件结构化 |
+| `get_signature_help` | sense | 光标处调用的参数列表与当前参数位置 |
+| `get_document_links` | sense | 文件内可跳转链接，含相对链接解析 |
+| `git_stage` | edit ⚠️ | 暂存 / 取消暂存路径，走审批 |
+
+工具总数 36 → **40**（sense 21 / edit 15 / run 4；collaborate 9 默认关）。
+
+### 定位规则收口 + 三处实机才暴露的问题
+
+1. **`locatePosition()` 统一「符号名 → 位置」**：hover、call hierarchy、signature help 共用一条规则 ——
+   声明首列是 `export` 不是标识符，必须按名字 `indexOf` 或跳过声明关键字，否则三者都在空结果里打转。
+2. **`executeLinkProvider` 按语言不同**：TS 文件返回 0（TS 语言服务不注册 link provider），Markdown 才有；
+   且 Markdown 相对链接以 root-relative Uri（`\badge\x.svg`）返回，Windows 上被当成绝对路径 ——
+   必须按文档 URI 解析，否则每条相对链接都变成裸片段。
+3. **读与写索引分两个工具**：`get_changed_files` 只读，`git_stage` 改 index，默认 `dangerous` 走审批；
+   `git_stage` 的 `repo` 直接当目录交给 `git -C`，所以嵌套仓库（`work/tmp/x`）也能定位。
+
 ## 0.4.0
 
 ### 新增工具（2）

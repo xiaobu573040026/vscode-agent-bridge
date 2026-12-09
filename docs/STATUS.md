@@ -124,11 +124,11 @@ VS Code 的默认 `files.exclude` 不含 `node_modules`，所以 `**/*.md` 的�
 ## 四、部署链（改代码后必须走完，缺一步就是"改了没生效"）
 
 1. `cd projects\vsab`
-2. `npm run typecheck` && `npm run build`（esbuild 会把工具目录 inline 进 CLI：看到 `[vsab] inlined 36 tools` 才算对）
-3. `npm test`（smoke 36 条断言，`ALL CHECKS PASSED`）+ `npm run test:cli`（11 条，`CLI CHECKS PASSED`）
+2. `npm run typecheck` && `npm run build`（esbuild 会把工具目录 inline 进 CLI：看到 `[vsab] inlined 40 tools` 才算对）
+3. `npm test`（smoke 40 条断言，`ALL CHECKS PASSED`）+ `npm run test:cli`（11 条，`CLI CHECKS PASSED`）
 4. `Copy-Item dist\cli.js work\dsh-vsab-bridge\lib\cli.cjs -Force`（bundle 没有 sync 脚本，**必须手工同步**）
 5. `npx @vscode/vsce package --no-dependencies --allow-missing-repository`
-6. `code.cmd --install-extension vscode-agent-bridge-0.4.0.vsix --force`
+6. `code.cmd --install-extension vscode-agent-bridge-0.5.0.vsix --force`
 7. 关掉所有 `Code.exe`，再 `node dist\cli.js doctor --workspace <文件夹>` 冷启动（21–40s）
 8. `plugin_manager set_bundle`（`dsh-vsab-bridge`，先 `enabled:false` 再 `true`）让 DSH 重新 listTools
 9. 实调一个新工具确认注册表刷新（例：`mcp__vscode__list_directory`）
@@ -136,7 +136,7 @@ VS Code 的默认 `files.exclude` 不含 `node_modules`，所以 `**/*.md` 的�
 ## 五、验证证据（命令 + 输出要点）
 
 1. 冷启动：`node dist\cli.js doctor --workspace ...` → `[vsab] 通道已就绪（21.3s / 26.3s 两次实测）` /
-   `server {"name":"vscode-agent-bridge","version":"0.4.0"}` / `tools: 36 available`（sense 18 + edit 14 + run 4；collaborate 组未开启）/ `exit=0`
+   `server {"name":"vscode-agent-bridge","version":"0.5.0"}` / `tools: 40 available`（sense 21 + edit 15 + run 4；collaborate 组未开启）/ `exit=0`
 2. `mcp__vscode__list_directory{dir:"projects/vsab/src",depth:1}` → 5 个子目录 + `cli.ts(24421)` + `extension.ts(15574)`，`truncated:false`
 3. `mcp__vscode__find_files{pattern:"**/*.md",dir:"projects/vsab"}` → 5 个真实文档（DESIGN/CONTRIBUTING/CHANGELOG/README/docs/STATUS），`excludedHeavy:true`
 4. `mcp__vscode__search_files{query:"resolveFileUri",include:"projects/vsab/src/**/*.ts",maxResults:6}` →
@@ -152,11 +152,20 @@ VS Code 的默认 `files.exclude` 不含 `node_modules`，所以 `**/*.md` 的�
     `definitions` 指到 `src/services/git.ts:342`；`line:"342"` 单独给行号也得同一结果（默认列自动跳过 `export/async/function`）
 11. 0.4.0 `get_changed_files` → 扫到 `13R_tmproot/redmi_13r_tmproot`（`deleted` 1 + `untracked` 1）与
     `projects/vsab`（6 个 `modified`）；不给 `repo` 时按深度 ≤2 自己找仓库，工作区根不是仓库也能用
+12. 0.5.0 `get_call_hierarchy{symbol:"gitStatus",direction:"incoming"}` → `total:1`（sense.ts）；
+    `direction:"outgoing"` → `total:7`（git/readStatus/resolveFileUri…），`root` 报 `git.ts:342` 列 23
+13. 0.5.0 `get_signature_help{file:"git.ts",line:350,character:44}` → `readStatus(root: string, limit: number): Promise<StatusResult>`，
+    `parameters` 两条，`activeParameter: 1`（光标在第二个参数）
+14. 0.5.0 `get_document_links{file:"README.md"}` → 7 条，`target` 是 `https://img.shields.io/...` 全 URL
+    （未修前是 `\badge\x.svg`：markdown provider 回的是 root-relative Uri，被当成绝对路径）
+15. 0.5.0 `git_stage{repo:"work/tmp/gitstage-test",paths:["a.txt"]}` → `counts {staged:1}`、entry `M `；
+    `unstage:true` → `counts {modified:1}`、entry ` M`。临时仓库用完即删，settings 里 `approvalMode` 的改动已还原
 
 ## 六、待办（对标上游，按收益排序）
 
 - 已实现 P0 `run_and_check`（0.2.0）：跑命令前后比对诊断，回报 `introduced`/`fixed`/`settledMs`/`autoSettled`；`surface` 可选 `host`|`terminal`。0.3.0 另有 `get_git_diff`/`get_blame`/`list_conflicts` 补齐 git 侧自验。
 - 已实现 0.4.0：`get_symbol_documentation`（hover 文档 + 定义/类型定义定位）、`get_changed_files`（跨嵌套仓库改动清单）
+- 已实现 0.5.0：`get_call_hierarchy`（跨文件调用关系）、`get_signature_help`（参数提示）、`get_document_links`（文件内链接）、`git_stage`（暂存/取消暂存，走审批）
 - P1 `check_file_exists`（已由 `get_file_info.exists` 覆盖，可不单独加）
 - P2 终端日志尾部（`get_terminal_output` 已有，补 `tailLines`）
 - P2 多根工作区下的 `dir/folder` 选择（现按活动文件夹推断）

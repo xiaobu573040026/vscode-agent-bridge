@@ -1,6 +1,7 @@
 import * as path from "path";
 import * as vscode from "vscode";
 import { activeFolder, describeLocation, openDocument, readLinePreview, relPath, resolveFileUri, toPosition } from "./workspace";
+import { resolveSymbol } from "./symboledit";
 
 export interface SymbolHit {
   file: string;
@@ -300,19 +301,56 @@ function identifierColumn(text: string): number {
  * The position must sit on the symbol name: hovering column 0 of a declaration line often
  * returns nothing, which reads as "no documentation" when the truth is "wrong position".
  */
+export interface LocatedPosition {
+  uri: vscode.Uri;
+  document: vscode.TextDocument;
+  position: vscode.Position;
+}
+
+/**
+ * One rule for turning `{file, line/character}` or `{file, symbol}` into a position.
+ *
+ * Hover, call hierarchy and signature help all fail the same way when handed a
+ * declaration's first column: it holds `export`, not the identifier, and every provider
+ * returns nothing there.
+ */
+export async function locatePosition(
+  file: string,
+  opts: { line?: number; character?: number; symbol?: string; occurrence?: number },
+): Promise<LocatedPosition> {
+  const uri = resolveFileUri(file);
+  const document = await openDocument(uri);
+  if (opts.symbol) {
+    const symbol = opts.symbol;
+    const target = await resolveSymbol(file, symbol, opts.occurrence);
+    const startLine = target.range.start.line;
+    const text = target.document.lineAt(startLine).text;
+    const identifier = symbol.includes(".") ? symbol.slice(symbol.lastIndexOf(".") + 1) : symbol;
+    const at = text.indexOf(identifier);
+    return { uri, document, position: new vscode.Position(startLine, at >= 0 ? at : identifierColumn(text)) };
+  }
+  if (!opts.line) throw new Error("需要 line 或 symbol 之一来定位");
+  const zeroLine = Math.max(0, Math.min(document.lineCount - 1, opts.line - 1));
+  const text = document.lineAt(zeroLine).text;
+  const zeroChar = opts.character ? Math.max(0, Math.min(text.length, opts.character - 1)) : identifierColumn(text);
+  return { uri, document, position: new vscode.Position(zeroLine, zeroChar) };
+}
+
+function docString(value: unknown): string | undefined {
+  if (typeof value === "string") return value;
+  const inner = (value as { value?: string })?.value;
+  return typeof inner === "string" ? inner : undefined;
+}
+
 export async function symbolDocumentation(opts: {
   file: string;
-  line: number;
+  line?: number;
   character?: number;
+  symbol?: string;
+  occurrence?: number;
   maxChars?: number;
 }): Promise<SymbolDocumentationResult> {
-  const uri = resolveFileUri(opts.file);
-  const document = await openDocument(uri);
-  const line = Math.max(0, Math.min(opts.line - 1, document.lineCount - 1));
-  const text = document.lineAt(line).text;
-  const character = opts.character ?? identifierColumn(text);
-  const position = new vscode.Position(line, Math.min(Math.max(character, 0), text.length));
-
+  const { uri, position } = await locatePosition(opts.file, opts);
   const hovers = await vscode.commands.executeCommand<vscode.Hover[] | undefined>(
     "vscode.executeHoverProvider",
     uri,
@@ -329,7 +367,7 @@ export async function symbolDocumentation(opts: {
 
   const result: SymbolDocumentationResult = {
     file: relPath(uri),
-    line: line + 1,
+    line: position.line + 1,
     hover,
     definitions,
     typeDefinitions,
@@ -341,6 +379,242 @@ export async function symbolDocumentation(opts: {
     result.note =
       "typeDefinitions 只列了前 " + typeDefinitions.length + " 条（共 " + allTypeDefinitions.length + " 条）";
   }
+  return result;
+}
+
+export interface CallNode {
+  name: string;
+  kind: string;
+  file: string;
+  line: number;
+  column: number;
+}
+
+export interface CallRange {
+  line: number;
+  column: number;
+  endLine: number;
+  endColumn: number;
+}
+
+export interface CallEdge {
+  from: CallNode;
+  to: CallNode;
+  ranges: CallRange[];
+}
+
+export interface CallHierarchyResult {
+  direction: "incoming" | "outgoing";
+  root: CallNode;
+  total: number;
+  calls: CallEdge[];
+  truncated: boolean;
+  note?: string;
+}
+
+function toCallNode(item: vscode.CallHierarchyItem): CallNode {
+  return {
+    name: item.name,
+    kind: vscode.SymbolKind[item.kind] ?? String(item.kind),
+    file: relPath(item.uri),
+    line: item.selectionRange.start.line + 1,
+    column: item.selectionRange.start.character + 1,
+  };
+}
+
+function toCallRanges(ranges: vscode.Range[]): CallRange[] {
+  return ranges.map((range) => ({
+    line: range.start.line + 1,
+    column: range.start.character + 1,
+    endLine: range.end.line + 1,
+    endColumn: range.end.character + 1,
+  }));
+}
+
+/**
+ * Who calls this symbol, or what it calls — structurally, across files.
+ *
+ * Answers "who would break if I change this signature", which a text search only
+ * approximates because it cannot tell a call site from a comment or a same-named method.
+ */
+export async function callHierarchy(opts: {
+  file: string;
+  line?: number;
+  character?: number;
+  symbol?: string;
+  occurrence?: number;
+  direction: "incoming" | "outgoing";
+  maxResults?: number;
+}): Promise<CallHierarchyResult> {
+  const { uri, position } = await locatePosition(opts.file, opts);
+  const items = await vscode.commands.executeCommand<vscode.CallHierarchyItem[] | undefined>(
+    "vscode.prepareCallHierarchy",
+    uri,
+    position,
+  );
+  if (!items || !items.length) {
+    throw new Error(
+      "该位置没有可用的调用层级：确认位置落在函数/方法名上（不是行首），且该语言服务支持 call hierarchy",
+    );
+  }
+  const rootItem = items[0];
+  const max = Math.max(1, Math.min(opts.maxResults ?? 50, 200));
+  const calls: CallEdge[] = [];
+  let total = 0;
+
+  if (opts.direction === "incoming") {
+    const incoming =
+      (await vscode.commands.executeCommand<vscode.CallHierarchyIncomingCall[] | undefined>(
+        "vscode.provideIncomingCalls",
+        rootItem,
+      )) ?? [];
+    total = incoming.length;
+    for (const call of incoming.slice(0, max)) {
+      calls.push({ from: toCallNode(call.from), to: toCallNode(rootItem), ranges: toCallRanges(call.fromRanges) });
+    }
+  } else {
+    const outgoing =
+      (await vscode.commands.executeCommand<vscode.CallHierarchyOutgoingCall[] | undefined>(
+        "vscode.provideOutgoingCalls",
+        rootItem,
+      )) ?? [];
+    total = outgoing.length;
+    for (const call of outgoing.slice(0, max)) {
+      calls.push({ from: toCallNode(rootItem), to: toCallNode(call.to), ranges: toCallRanges(call.fromRanges) });
+    }
+  }
+
+  const result: CallHierarchyResult = {
+    direction: opts.direction,
+    root: toCallNode(rootItem),
+    total,
+    calls,
+    truncated: total > calls.length,
+  };
+  if (!total) {
+    result.note = opts.direction === "incoming" ? "没有找到调用该符号的位置" : "该符号没有调用其他符号";
+  } else if (result.truncated) {
+    result.note = "只列了前 " + calls.length + " 条（共 " + total + " 条），可用 maxResults 放开";
+  }
+  return result;
+}
+
+export interface SignatureParameter {
+  label: string;
+  documentation?: string;
+}
+
+export interface SignatureEntry {
+  label: string;
+  documentation?: string;
+  activeParameter?: number;
+  parameters: SignatureParameter[];
+}
+
+export interface SignatureHelpResult {
+  file: string;
+  line: number;
+  column: number;
+  signatures: SignatureEntry[];
+  activeSignature?: number;
+  activeParameter?: number;
+  note?: string;
+}
+
+/** Parameter hints for a call: what to pass, in what order, at which position. */
+export async function signatureHelp(opts: {
+  file: string;
+  line?: number;
+  character?: number;
+  symbol?: string;
+  occurrence?: number;
+}): Promise<SignatureHelpResult> {
+  const { uri, position } = await locatePosition(opts.file, opts);
+  const help = await vscode.commands.executeCommand<vscode.SignatureHelp | undefined>(
+    "vscode.executeSignatureHelpProvider",
+    uri,
+    position,
+  );
+  const signatures: SignatureEntry[] = (help?.signatures ?? []).map((sig) => ({
+    label: sig.label,
+    documentation: docString(sig.documentation),
+    activeParameter: sig.activeParameter,
+    parameters: (sig.parameters ?? []).map((param) => ({
+      label:
+        typeof param.label === "string"
+          ? param.label
+          : "[" + param.label[0] + "," + param.label[1] + "]",
+      documentation: docString(param.documentation),
+    })),
+  }));
+  const result: SignatureHelpResult = {
+    file: relPath(uri),
+    line: position.line + 1,
+    column: position.character + 1,
+    signatures,
+  };
+  if (typeof help?.activeSignature === "number") result.activeSignature = help.activeSignature;
+  if (typeof help?.activeParameter === "number") result.activeParameter = help.activeParameter;
+  if (!signatures.length) {
+    result.note = "该位置没有参数提示：确认光标落在调用的括号内（不是函数名上）";
+  }
+  return result;
+}
+
+export interface DocumentLinkEntry {
+  line: number;
+  column: number;
+  endLine: number;
+  endColumn: number;
+  target?: string;
+}
+
+export interface DocumentLinksResult {
+  file: string;
+  total: number;
+  links: DocumentLinkEntry[];
+  truncated: boolean;
+  note?: string;
+}
+
+/**
+ * A markdown link provider hands back a root-relative Uri (`\badge\x.svg`), which is
+ * absolute by Windows rules but means "relative to this document". Resolve it against
+ * the file before reporting, or every relative link shows up as a bare fragment.
+ */
+function resolvedLinkTarget(base: vscode.Uri, target?: vscode.Uri): string | undefined {
+  if (!target) return undefined;
+  if (target.scheme !== "file") return target.toString();
+  const absolute = /^[a-zA-Z]:[\\/]/.test(target.fsPath) || target.fsPath.startsWith("\\\\");
+  const resolved = absolute ? target : vscode.Uri.joinPath(base, target.path);
+  return relPath(resolved);
+}
+
+/** Every navigable link in a file (`import` specifiers, URLs the language knows how to resolve). */
+export async function documentLinks(opts: { file: string; maxResults?: number }): Promise<DocumentLinksResult> {
+  const uri = resolveFileUri(opts.file);
+  await openDocument(uri);
+  const raw =
+    (await vscode.commands.executeCommand<vscode.DocumentLink[] | undefined>(
+      "vscode.executeLinkProvider",
+      uri,
+    )) ?? [];
+  const max = Math.max(1, Math.min(opts.maxResults ?? 100, 500));
+  const links: DocumentLinkEntry[] = raw.slice(0, max).map((link) => ({
+    line: link.range.start.line + 1,
+    column: link.range.start.character + 1,
+    endLine: link.range.end.line + 1,
+    endColumn: link.range.end.character + 1,
+    target: resolvedLinkTarget(uri, link.target),
+  }));
+  const result: DocumentLinksResult = {
+    file: relPath(uri),
+    total: raw.length,
+    links,
+    truncated: raw.length > links.length,
+  };
+  if (!raw.length) result.note = "该文件没有链接（或语言服务没有为它注册 link provider）";
+  else if (result.truncated) result.note = "只列了前 " + links.length + " 条（共 " + raw.length + " 条）";
   return result;
 }
 

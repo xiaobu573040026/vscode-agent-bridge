@@ -169,6 +169,11 @@ VS Code 1.149.0 / Windows 11 / Node 24，扩展装进真实编辑器后逐项调
 | `workspace_outline` | 单文件结构大纲（类比 VS Code 大纲视图） |
 | `search_symbols` | 全工作区符号搜索（类比 `Ctrl+T`） |
 | `list_workspaces` | 列出窗口与对应的通道地址，用于确认连对了窗口 |
+| `get_symbol_documentation` | 符号的 hover 文档 + 定义/类型定义位置；按符号名或行号定位 |
+| `get_call_hierarchy` | 谁调用它（`incoming`）/ 它调用谁（`outgoing`），跨文件结构化 |
+| `get_signature_help` | 光标处调用的参数列表与当前参数位置 |
+| `get_document_links` | 文件内可跳转链接（含相对链接解析） |
+| `get_changed_files` | 跨嵌套仓库的工作树改动清单，带 `kind` 分类与每仓库计数 |
 
 ### edit —— 编辑
 
@@ -181,6 +186,7 @@ VS Code 1.149.0 / Windows 11 / Node 24，扩展装进真实编辑器后逐项调
 | `format_document` | | 用配置好的格式化器格式化 |
 | `read_file_range` | | 读编辑器视角的文件内容（含未保存缓冲）；缓冲落后于磁盘时标记 `diskChanged` |
 | `revert_file` | ⚠️ | 丢弃缓冲、重新读盘（外部工具改过文件后用） |
+| `git_stage` | ⚠️ | 暂存 / 取消暂存路径（`unstage:true`），改索引前先经审批 |
 
 ### run —— 执行
 

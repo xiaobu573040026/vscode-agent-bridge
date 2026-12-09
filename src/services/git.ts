@@ -358,3 +358,59 @@ export async function gitStatus(options: { maxEntries?: number; repo?: string } 
   }
   return { repos: changed };
 }
+
+
+export interface StageResult {
+  root: string;
+  action: "stage" | "unstage";
+  paths: string[];
+  total: number;
+  counts: Record<string, number>;
+  entries: StatusEntry[];
+  truncated: boolean;
+  note?: string;
+}
+
+/**
+ * Stage or unstage paths in one repository.
+ *
+ * Separate from `get_changed_files` on purpose: that reads, this mutates the index, so it
+ * is registered as dangerous and goes through approval.
+ */
+export async function gitStage(options: {
+  repo?: string;
+  paths?: string[];
+  unstage?: boolean;
+  maxEntries?: number;
+} = {}): Promise<StageResult> {
+  const folder = vscode.workspace.workspaceFolders?.[0];
+  const dir = options.repo ? resolveFileUri(options.repo).fsPath : folder?.uri.fsPath;
+  if (!dir) throw new Error("没有打开的工作区，无法定位 git 仓库");
+  const root = await repoRootOf(dir);
+  if (!root) throw new Error("不在任何 git 仓库里：" + dir);
+
+  const paths = (options.paths ?? []).map((entry) => String(entry).trim()).filter((entry) => entry.length > 0);
+  const action: StageResult["action"] = options.unstage ? "unstage" : "stage";
+
+  if (action === "stage") {
+    await git(root, paths.length ? ["add", "--", ...paths] : ["add", "-A"]);
+  } else {
+    await git(root, paths.length ? ["reset", "-q", "HEAD", "--", ...paths] : ["reset", "-q", "HEAD"]);
+  }
+
+  const limit = Math.max(1, Math.min(options.maxEntries ?? 200, 2000));
+  const status = await readStatus(root, limit);
+  const result: StageResult = {
+    root,
+    action,
+    paths,
+    total: status.total,
+    counts: status.counts,
+    entries: status.entries,
+    truncated: status.truncated,
+  };
+  if (!paths.length) {
+    result.note = "没给 paths，按整仓库执行（stage 用 add -A，unstage 用 reset HEAD）";
+  }
+  return result;
+}
