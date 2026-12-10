@@ -221,7 +221,8 @@ VS Code 1.149.0 / Windows 11 / Node 24，扩展装进真实编辑器后逐项调
 | `execute_command` | ⚠️ | 在集成终端里执行，人看得见，回传输出与退出码 |
 | `get_terminal_output` | | 读取捕获的输出（已去 ANSI）；`tailLines` 按行取尾，回 `lines` |
 | `list_terminals` | | 列出受管终端 |
-| `set_breakpoints` | | 按行号（1 起）下源码断点 |
+| `set_breakpoints` | | 下源码断点：`lines` 无条件；`breakpoints` 可带 `condition`（表达式为真才停）/ `hitCondition`（第 N 次）/ `logMessage`（logpoint，不暂停只打日志） |
+| `clear_breakpoints` | | 清空断点（`file` 只清该文件）；断点是累积的，`set_breakpoints` 不会覆盖旧断点 |
 | `debug_threads` | | 列出调试会话的线程（DAP `threads`） |
 | `debug_stack` | | 当前栈帧（DAP `stackTrace`），回函数名与 `文件:行:列` |
 | `debug_evaluate` | ⚠️ | 在指定栈帧上求值（DAP `evaluate`），读变量/调用纯函数 |

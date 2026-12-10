@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.8
+
+### 条件断点 / logpoint / 清断点
+
+之前 `set_breakpoints` 只能下无条件断点 —— 在循环里等于停 6 次，在真实调试里基本没法用。这一版：
+
+| 能力 | 参数 | 实测 |
+| --- | --- | --- |
+| 条件断点 | `breakpoints:[{line:3, condition:"i === 3"}]` | 循环 6 次的脚本停在 `i=3`（`debug_evaluate "i"` → `3`，不是 0） |
+| logpoint | `breakpoints:[{line:3, logMessage:"i={i}"}]` | 程序跑完不暂停（`debug_state.active === false`），消息进调试控制台 |
+| 命中次数 | `hitCondition:"5"` / `"5-"` | 透传给调试器（DAP `hitCondition`） |
+| 清断点 | 新工具 `clear_breakpoints`（可选 `file`） | 累积的 6 个断点 → `removed:6` → `breakpoints:0` |
+
+端点注意：`vscode.debug.addBreakpoints` 是**累积**的，不会覆盖同位置的旧断点 —— 这也是为什么必须补 `clear_breakpoints`
+（实测里调到第 3 个文件时已经堆了 6 个断点）。
+
+默认工具数 **50 → 51**。
+
 ## 0.5.7
 
 ### 补全「看变量」（scopes + variables）

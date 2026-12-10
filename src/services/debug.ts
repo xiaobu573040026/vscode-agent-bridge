@@ -65,11 +65,59 @@ export async function stopDebug(): Promise<{ stopped: boolean }> {
   return { stopped: true };
 }
 
-export async function setBreakpoints(file: string, lines: number[], enabled = true): Promise<{ count: number }> {
+export interface BreakpointSpec {
+  line: number;
+  enabled?: boolean;
+  /** 条件表达式：为真才停（由调试器求值，语言相关）。 */
+  condition?: string;
+  /** 命中次数条件：`"5"` = 只在第 5 次命中时停，`"5-"` = 第 5 次之后每次都停。 */
+  hitCondition?: string;
+  /** logpoint：给了就不暂停，只把 `{expr}` 插值进调试控制台。 */
+  logMessage?: string;
+}
+
+export async function setBreakpoints(
+  file: string,
+  lines: number[] = [],
+  enabled = true,
+  specs: BreakpointSpec[] = [],
+): Promise<{ count: number }> {
   const uri = vscode.Uri.file(file);
-  const points = lines.map((line) => new vscode.SourceBreakpoint(new vscode.Location(uri, new vscode.Position(Math.max(0, line - 1), 0)), enabled));
+  const all: BreakpointSpec[] = [
+    ...lines.map((line) => ({ line })),
+    ...specs,
+  ];
+  if (!all.length) {
+    throw new Error("至少要给 lines（无条件断点）或 breakpoints（带条件）之一");
+  }
+  const points = all.map(
+    (bp) =>
+      new vscode.SourceBreakpoint(
+        new vscode.Location(uri, new vscode.Position(Math.max(0, bp.line - 1), 0)),
+        bp.enabled ?? enabled,
+        bp.condition,
+        bp.hitCondition,
+        bp.logMessage,
+      ),
+  );
   vscode.debug.addBreakpoints(points);
   return { count: points.length };
+}
+
+/** 清空断点（给 file 时只清该文件的）。断点是累积的：多次 set_breakpoints 不会互相覆盖。 */
+export async function clearBreakpoints(file?: string): Promise<{ removed: number }> {
+  const all = vscode.debug.breakpoints;
+  const targetPath = file ? vscode.Uri.file(file).fsPath.toLowerCase() : "";
+  const targets = file
+    ? all.filter(
+        (bp): bp is vscode.SourceBreakpoint =>
+          bp instanceof vscode.SourceBreakpoint && bp.location.uri.fsPath.toLowerCase() === targetPath,
+      )
+    : all;
+  if (targets.length) {
+    vscode.debug.removeBreakpoints(targets);
+  }
+  return { removed: targets.length };
 }
 
 export interface DebugThread {

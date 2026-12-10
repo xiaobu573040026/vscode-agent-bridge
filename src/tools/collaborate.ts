@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 // 调试四件套注册在 run 组：collaborate 默认关闭，而"下断点看运行时"是日常动作，不该要用户先开组。
-import { debugEvaluate, debugScopes, debugStack, debugState, debugThreads, debugVariables, setBreakpoints, startDebug, stopDebug } from "../services/debug";
+import { BreakpointSpec, clearBreakpoints, debugEvaluate, debugScopes, debugStack, debugState, debugThreads, debugVariables, setBreakpoints, startDebug, stopDebug } from "../services/debug";
 import { execute as executeVscodeCommand, listCommands } from "../services/commands";
 import { focusEditor, previewUrl } from "../services/nav";
 import { resolveFileUri } from "../services/workspace";
@@ -51,18 +51,42 @@ export const collaborateTools: ToolDefinition[] = [
     name: "set_breakpoints",
     group: "run",
     title: "设置断点",
-    description: "在文件的指定行（从 1 开始）设置源码断点。",
+    description:
+      "在文件的指定行（从 1 开始）设置源码断点。无条件断点用 lines；需要「只在这个 id 上停」时用 breakpoints，" +
+      "每项可带 condition（表达式为真才停）/ hitCondition（命中次数）/ logMessage（logpoint，不暂停只打日志）。",
     inputSchema: {
       type: "object",
       properties: {
         file: { type: "string" },
-        lines: { type: "array", items: { type: "integer", minimum: 1 } },
+        lines: { type: "array", items: { type: "integer", minimum: 1 }, description: "无条件断点行号。" },
         enabled: { type: "boolean", default: true },
+        breakpoints: {
+          type: "array",
+          description: "带条件的断点（与 lines 可同时给）。",
+          items: {
+            type: "object",
+            properties: {
+              line: { type: "integer", minimum: 1 },
+              enabled: { type: "boolean" },
+              condition: { type: "string", description: "条件表达式，如 `i === 3`。" },
+              hitCondition: { type: "string", description: "命中次数，如 `5` 或 `5-`。" },
+              logMessage: { type: "string", description: "logpoint 模板，如 `i={i}`；给了就不暂停。" },
+            },
+            required: ["line"],
+            additionalProperties: false,
+          },
+        },
       },
-      required: ["file", "lines"],
+      required: ["file"],
       additionalProperties: false,
     },
-    handler: async (args) => setBreakpoints(resolveFileUri(args.file as string).fsPath, args.lines as number[], (args.enabled as boolean) ?? true),
+    handler: async (args) =>
+      setBreakpoints(
+        resolveFileUri(args.file as string).fsPath,
+        (args.lines as number[] | undefined) ?? [],
+        (args.enabled as boolean) ?? true,
+        (args.breakpoints as BreakpointSpec[] | undefined) ?? [],
+      ),
   },
   {
     name: "preview_url",
@@ -76,6 +100,20 @@ export const collaborateTools: ToolDefinition[] = [
       additionalProperties: false,
     },
     handler: async (args) => previewUrl(args.url as string),
+  },
+  {
+    name: "clear_breakpoints",
+    group: "run",
+    title: "清除断点",
+    description:
+      "清空断点：不给 file 时清全部，给了只清该文件的。断点是累积的（set_breakpoints 不覆盖），" +
+      "连续几次下断点后会堆一堆过期断点，调完一处要记得清。",
+    inputSchema: {
+      type: "object",
+      properties: { file: { type: "string", description: "只清这个文件的断点。" } },
+      additionalProperties: false,
+    },
+    handler: async (args) => clearBreakpoints((args as { file?: string }).file),
   },
   {
     name: "debug_threads",

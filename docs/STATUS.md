@@ -273,3 +273,15 @@ VS Code 的默认 `files.exclude` 不含 `node_modules`，所以 `**/*.md` 的�
 要点：`scopes` 的顺序不稳定（本地在前是常见但非契约），agent 应按 `name` 找作用域而不是按下标；
 `variablesReference=0` 表示标量、无子项，直接返回空数组而不是发请求（否则调试器报错）。
 默认工具数 48 → 50。
+
+## 十三、0.5.8 —— 条件断点、logpoint 与清断点
+
+| 能力 | 机制 | 实测 |
+|---|---|---|
+| 条件断点 | `new vscode.SourceBreakpoint(location, enabled, condition, hitCondition, logMessage)` | `condition:"i === 3"` → 停在 i=3（evaluate 回 `3`） |
+| logpoint | 同上，第六参数 `logMessage` | `logMessage:"i={i}"` → `debug_state.active === false`（不暂停） |
+| 清断点 | `vscode.debug.removeBreakpoints(...)`，按 `SourceBreakpoint.location.uri` 匹配 | 6 → `removed:6` → 0 |
+
+要点：`addBreakpoints` 累积不覆盖，所以「清」是必需能力而不是便利功能；同一行同时挂条件断点和 logpoint 时，
+条件断点先命中（暂不暂停与否取决于调试器对两者的优先级，实测 logpoint 在前、条件断点在后时会暂停）。
+默认工具数 50 → 51。
