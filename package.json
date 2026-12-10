@@ -189,7 +189,8 @@
   "package": "npm run build && npx @vscode/vsce package --no-dependencies",
   "typecheck": "tsc --noEmit",
   "e2e": "node scripts/e2e-check.mjs",
-  "e2e:write": "node scripts/e2e-write-check.mjs"
+  "e2e:write": "node scripts/e2e-write-check.mjs",
+  "test:e2e:debug": "node scripts/e2e-check.mjs --debug"
  },
  "dependencies": {},
  "devDependencies": {

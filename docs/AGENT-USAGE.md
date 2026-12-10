@@ -36,6 +36,24 @@ run_and_check { command: "npm run typecheck", files: ["src/foo.ts"] }
 - `opened: 0` = 这一次的差分**不可信**（文件没被揭示，语言服务没算诊断），要显式 `open_files` 再跑。
 - `settledMs` 是实际等待时间；`note` 会告诉你"命令成功但没有新增诊断"还是"已自动多等到 Xms"。
 
+### 查：断点看运行时（0.5.5+，默认开启）
+
+静态分析能告诉你"这行调了什么"，只有调试器能告诉你"它当时拿到了什么值"。链路是固定的 10 步：
+
+```
+set_breakpoints → debug_start(noDebug:false) → debug_state → debug_threads
+  → debug_stack → debug_scopes → debug_variables → debug_evaluate
+  → step_over / step_in / step_out → debug_stop
+```
+
+三个必须记住的接缝（错一步后面全是空数组，而且不会报错）：
+
+1. **`frameId` 只能来自 `debug_stack`**（`frames[i].id`）。自己按 0/1/2 编号在多数调试器上碰巧能用，但那是巧合不是契约。
+2. **`scopes` 的返回顺序不是契约**，按 `name`（本地/全局）找作用域，别按下标。
+3. **`variablesReference = 0` 表示标量、没有子项**，不要拿它去请求 `debug_variables`（调试器会报错）。
+
+验证这条链路本身有没有坏：`npm run test:e2e:debug`（9 条断言，真起一个 node 调试会话，约 5 秒）。
+
 ## 三条硬边界（不理解就会得到假结果）
 
 ### 1. 诊断只为"编辑器里打开的文件"存在
