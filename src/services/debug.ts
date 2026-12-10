@@ -139,3 +139,44 @@ export async function debugEvaluate(opts: {
     variablesReference: result?.variablesReference as number | undefined,
   };
 }
+
+export interface DebugVariable {
+  name: string;
+  value: string;
+  type?: string;
+  variablesReference: number;
+}
+
+/** 当前帧的可见作用域（DAP `scopes`）；每个作用域带一个 variablesReference 供 debug_variables 展开。 */
+export async function debugScopes(opts: { frameId: number }): Promise<{
+  scopes: Array<{ name: string; variablesReference: number; expensive: boolean }>;
+}> {
+  const session = await activeSession();
+  const result = await session.customRequest("scopes", { frameId: opts.frameId });
+  return {
+    scopes: (result?.scopes ?? []).map((scope: Record<string, unknown>) => ({
+      name: scope.name as string,
+      variablesReference: scope.variablesReference as number,
+      expensive: Boolean(scope.expensive),
+    })),
+  };
+}
+
+/** 展开一个变量容器（DAP `variables`）。variablesReference=0 表示没有子项。 */
+export async function debugVariables(opts: { variablesReference: number; depth?: number }): Promise<{
+  variables: DebugVariable[];
+}> {
+  const session = await activeSession();
+  if (!opts.variablesReference) {
+    return { variables: [] };
+  }
+  const result = await session.customRequest("variables", { variablesReference: opts.variablesReference });
+  const mapped = (result?.variables ?? []).map((item: Record<string, unknown>) => ({
+    name: item.name as string,
+    value: String(item.value ?? ""),
+    type: item.type as string | undefined,
+    variablesReference: (item.variablesReference as number) ?? 0,
+  }));
+  const limit = Math.max(1, Math.min(opts.depth ?? 200, 500));
+  return { variables: mapped.slice(0, limit) };
+}

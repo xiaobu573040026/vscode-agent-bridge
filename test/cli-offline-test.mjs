@@ -83,7 +83,7 @@ check("offline negotiate keeps 2025-06-18", handshake.replies[0]?.result?.protoc
 check("offline handshake does not wait for an editor", handshake.firstReplyMs >= 0 && handshake.firstReplyMs < 800, String(handshake.firstReplyMs) + "ms");
 
 const offlineTools = handshake.replies[1]?.result?.tools ?? [];
-check("offline tools/list serves the inlined catalog", offlineTools.length === 48, String(offlineTools.length) + " tools");
+check("offline tools/list serves the inlined catalog", offlineTools.length === 50, String(offlineTools.length) + " tools");
 check("offline catalog keeps real tool names", offlineTools.some((tool) => tool.name === "get_diagnostics"), JSON.stringify(offlineTools.map((t) => t.name)));
 check("offline catalog hides opt-in collaborate tools", !offlineTools.some((tool) => tool.name === "execute_vscode_command"), JSON.stringify(offlineTools.map((t) => t.name)));
 check("offline tools carry an object input schema", offlineTools.every((tool) => tool.inputSchema && tool.inputSchema.type === "object"));

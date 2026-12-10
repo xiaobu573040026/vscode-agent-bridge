@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.5.7
+
+### 补全「看变量」（scopes + variables）
+
+0.5.6 能读栈和单个表达式，但读不了一个对象的字段。这一版两个：
+
+| 工具 | 机制 |
+| --- | --- |
+| `debug_scopes` | DAP `scopes`，回作用域名 + `variablesReference` + `expensive` |
+| `debug_variables` | DAP `variables`，回 `{name,value,type,variablesReference}`，可逐层展开 |
+
+实测（停在 `inspect(user)` 第 2 行）：`debug_scopes` → `[{name:"本地: inspect",variablesReference:1},{name:"全局",variablesReference:2,expensive:true}]`；
+`debug_variables{1}` → `user = {name:'alice', age:30, tags:Array(2)}`（type Object，ref 3）；
+`debug_variables{3}` → `age:30 / name:'alice' / tags:(2)['a','b'] / [[Prototype]]:Object`。
+
+默认工具数 **48 → 50**。
+
 ## 0.5.6
 
 ### 让 agent 真的能看运行时状态（DAP 桥）

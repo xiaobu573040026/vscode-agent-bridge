@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 // 调试四件套注册在 run 组：collaborate 默认关闭，而"下断点看运行时"是日常动作，不该要用户先开组。
-import { debugEvaluate, debugStack, debugState, debugThreads, setBreakpoints, startDebug, stopDebug } from "../services/debug";
+import { debugEvaluate, debugScopes, debugStack, debugState, debugThreads, debugVariables, setBreakpoints, startDebug, stopDebug } from "../services/debug";
 import { execute as executeVscodeCommand, listCommands } from "../services/commands";
 import { focusEditor, previewUrl } from "../services/nav";
 import { resolveFileUri } from "../services/workspace";
@@ -121,6 +121,39 @@ export const collaborateTools: ToolDefinition[] = [
       additionalProperties: false,
     },
     handler: async (args) => debugEvaluate(args as never),
+  },
+  {
+    name: "debug_scopes",
+    group: "run",
+    title: "调试作用域",
+    description:
+      "取某个栈帧的可见作用域（DAP scopes，通常是 Local/Closure/Global），每个作用域带 variablesReference。" +
+      "frameId 来自 debug_stack；接着用 debug_variables 展开具体变量。",
+    inputSchema: {
+      type: "object",
+      properties: { frameId: { type: "integer", description: "栈帧 id（debug_stack 返回）。" } },
+      required: ["frameId"],
+      additionalProperties: false,
+    },
+    handler: async (args) => debugScopes(args as never),
+  },
+  {
+    name: "debug_variables",
+    group: "run",
+    title: "展开变量",
+    description:
+      "展开一个变量容器（DAP variables）：变量名、值、类型，子项自带新的 variablesReference 可继续展开。" +
+      "variablesReference 来自 debug_scopes 或 debug_evaluate。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        variablesReference: { type: "integer", description: "debug_scopes / debug_evaluate 返回的引用号。" },
+        depth: { type: "integer", minimum: 1, maximum: 500, default: 200, description: "最多回多少项。" },
+      },
+      required: ["variablesReference"],
+      additionalProperties: false,
+    },
+    handler: async (args) => debugVariables(args as never),
   },
   {
     name: "focus_editor",

@@ -262,3 +262,14 @@ VS Code 的默认 `files.exclude` 不含 `node_modules`，所以 `**/*.md` 的�
 要点：`frameId` 必须来自 `debug_stack` 的第一帧（DAP 的栈帧 id 由调试器分配，不能自己编号）；
 没有活动会话时三个工具都直接报「先 debug_start 让程序停在断点上」而不是返回空数组 —— 空数组会被误读成"没有变量"。
 默认工具数 45 → 48。
+
+## 十二、0.5.7 —— 补全「看变量」
+
+| 工具 | 机制 | 实测 |
+|---|---|---|
+| `debug_scopes` | `customRequest("scopes", {frameId})` | `[{name:"本地: inspect", variablesReference:1}, {name:"全局", variablesReference:2, expensive:true}]` |
+| `debug_variables` | `customRequest("variables", {variablesReference})` | ref=1 → `user={name:'alice',age:30,tags:Array(2)}`；ref=3 → `age:30 / name:'alice' / tags:(2)['a','b'] / [[Prototype]]` |
+
+要点：`scopes` 的顺序不稳定（本地在前是常见但非契约），agent 应按 `name` 找作用域而不是按下标；
+`variablesReference=0` 表示标量、无子项，直接返回空数组而不是发请求（否则调试器报错）。
+默认工具数 48 → 50。

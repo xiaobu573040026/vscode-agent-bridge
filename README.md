@@ -208,6 +208,8 @@ VS Code 1.149.0 / Windows 11 / Node 24，扩展装进真实编辑器后逐项调
 | `debug_threads` | | 列出调试会话的线程（DAP `threads`） |
 | `debug_stack` | | 当前栈帧（DAP `stackTrace`），回函数名与 `文件:行:列` |
 | `debug_evaluate` | ⚠️ | 在指定栈帧上求值（DAP `evaluate`），读变量/调用纯函数 |
+| `debug_scopes` | | 某个栈帧的可见作用域（DAP `scopes`），每个作用域带 `variablesReference` |
+| `debug_variables` | | 展开变量容器（DAP `variables`），回名字/值/类型，子项可继续展开 |
 
 ### collaborate —— 协同（默认关闭）
 
