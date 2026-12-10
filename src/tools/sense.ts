@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import { collectDiagnostics, formatDiagnostics } from "../services/diagnostics";
-import { callHierarchy, documentLinks, documentOutline, references, signatureHelp, symbolDocumentation, symbolInfo, workspaceSymbols } from "../services/symbols";
+import { callHierarchy, documentLinks, documentOutline, references, renameSymbol, signatureHelp, symbolDocumentation, symbolInfo, workspaceSymbols } from "../services/symbols";
 import { fileInfo, findFiles, listDirectory, readFiles, searchText } from "../services/fsview";
 import { resolveSymbol, symbolsAtLine } from "../services/symboledit";
 import { gitBlame, gitConflicts, gitDiff, gitStatus } from "../services/git";
@@ -584,5 +584,47 @@ export const senseTools: ToolDefinition[] = [
     },
     handler: async (args) =>
       documentLinks({ file: args.file as string, maxResults: args.maxResults as number | undefined }),
+  },
+  {
+    name: "workspace_symbols",
+    group: "sense",
+    title: "全工作区符号检索",
+    description:
+      "按名字在整工作区检索符号（即 VS Code Ctrl+T 的索引），返回 文件:行:列 与符号类型。" +
+      "不知道某个类/函数在哪个文件时用它，不必先猜目录。" +
+      "provider 的 query 只匹配名字、不认类型，所以 kind 是在返回结果上过滤的，过滤后的条数才是真实条数。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "符号名或片段。" },
+        kind: { type: "string", description: "只保留某类型：Class / Interface / Function / Method / Property 等。" },
+        maxResults: { type: "number", description: "最多返回多少条，默认 50，上限 200。" },
+      },
+      required: ["query"],
+      additionalProperties: false,
+    },
+    handler: async (args) => {
+      const query = args.query as string;
+      const maxResults = args.maxResults as number | undefined;
+      const kind = args.kind as string | undefined;
+      let hits = await workspaceSymbols(query, maxResults, kind);
+      if (!hits.length) {
+        // 语言服务按需初始化：窗口刚开、一个源码文件都没打开过时工作区符号索引是空的。
+        // 打开 src 下的一个源文件把项目加载起来，等索引建好再重试（最多 3 次）。
+        const woke = await vscode.workspace.findFiles(
+          "**/src/**/*.{ts,tsx,js,jsx,py,go,rs}",
+          "**/{node_modules,.git,dist,out,build,target}/**",
+          1,
+        );
+        if (woke.length) {
+          await vscode.workspace.openTextDocument(woke[0]);
+          for (let attempt = 0; attempt < 3 && hits.length === 0; attempt += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 700));
+            hits = await workspaceSymbols(query, maxResults, kind);
+          }
+        }
+      }
+      return hits;
+    },
   },
 ];

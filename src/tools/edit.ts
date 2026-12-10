@@ -5,7 +5,7 @@ import { codeActions } from "../services/codeactions";
 import { createFile, renameFile } from "../services/files";
 import { openFiles } from "../services/nav";
 import { renameSymbol } from "../services/symbols";
-import { insertAroundSymbol, replaceSymbolBody } from "../services/symboledit";
+import { insertAroundSymbol, replaceSymbolBody, resolveSymbol } from "../services/symboledit";
 import { gitStage } from "../services/git";
 import { relPath, resolveFileUri } from "../services/workspace";
 import type { ToolDefinition } from "../core/types";
@@ -177,12 +177,17 @@ export const editTools: ToolDefinition[] = [
     name: "rename_symbol",
     group: "edit",
     title: "重命名符号",
-    description: "由 LSP 驱动的全工作区重命名，连 import 一起改。要求位置正好落在符号上。",
+    description:
+      "由 LSP 驱动的全工作区重命名，连 import 一起改。\n" +
+      "最省事的给法：file + symbol + newName —— 工具自己定位声明处的标识符（支持 Class.member），不用自己算列。\n" +
+      "也可以直接给 line/character 让位置正好落在符号上。",
     dangerous: true,
     inputSchema: {
       type: "object",
       properties: {
         file: { type: "string" },
+        symbol: { type: "string", description: "符号名（支持 Class.member）。给了就自动定位，忽略 line/character。" },
+        occurrence: { type: "number", description: "同名符号有多个时取第几个（0 起）。" },
         line: { type: "number", default: 1 },
         character: { type: "number", default: 1 },
         newName: { type: "string" },
@@ -190,13 +195,27 @@ export const editTools: ToolDefinition[] = [
       required: ["file", "newName"],
       additionalProperties: false,
     },
-    handler: async (args) =>
-      renameSymbol({
+    handler: async (args) => {
+      let line = (args.line as number) ?? 1;
+      let character = (args.character as number) ?? 1;
+      const symbol = args.symbol as string | undefined;
+      if (symbol) {
+        // Span.startLine 已经是 1 起的行号；lineAt() 要 0 起，两步不能混。
+        const target = await resolveSymbol(args.file as string, symbol, args.occurrence as number | undefined);
+        line = target.span.startLine;
+        const zeroLine = Math.max(0, target.span.startLine - 1);
+        const text = target.document.lineAt(zeroLine).text;
+        const ident = symbol.split(".").pop() ?? target.span.name;
+        const idx = text.indexOf(ident);
+        character = (idx >= 0 ? idx : 0) + 1;
+      }
+      return renameSymbol({
         file: args.file as string,
-        line: (args.line as number) ?? 1,
-        character: (args.character as number) ?? 1,
+        line,
+        character,
         newName: args.newName as string,
-      }),
+      });
+    },
   },
   {
     name: "open_files",

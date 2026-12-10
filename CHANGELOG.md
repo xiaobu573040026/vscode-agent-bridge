@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.4
+
+### 补上「按名字找符号」的入口，并修掉重命名定位错位
+
+`search_symbols` 一直是文本搜索，README 却写成「类比 Ctrl+T」。新增 `workspace_symbols` 走
+`vscode.executeWorkspaceSymbolProvider`，并处理语言服务按需初始化的问题（冷窗口首调为空时，
+自动打开一个 `src/**` 源文件、等索引建好再重试）。
+
+`rename_symbol` 现在支持直接用 `symbol`（含 `Class.member`）定位。此前只能由调用方把 line/column
+指到标识符上，而 `SymbolSpan.startLine` 是 1 起、`lineAt()` 要 0 起，内部 `+1` 一次就把位置推到空行，
+语言服务于是一律回「无法重命名此元素」—— 那是错位的假象，不是不可重命名。
+
+默认工具数 40 → **41**。
+
 ## 0.5.3
 
 ### `mcp` 子命令也认 `--approval-mode`

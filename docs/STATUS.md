@@ -1,13 +1,13 @@
 # vsab 状态与关键实现记录
 
-更新时间：2026-12-10 10:11（Asia/Shanghai）
-版本：0.5.2（扩展）+ DSH profile 内 `dsh-vsab-bridge` bundle（手工同步 `lib/cli.cjs`）
+更新时间：2026-12-10 13:12（Asia/Shanghai）
+版本：0.5.4（扩展）+ DSH profile 内 `dsh-vsab-bridge` bundle（手工同步 `lib/cli.cjs`）
 
 ## 一、当前可用状态（诚实分级）
 
 | 能力 | 状态 |
 |---|---|
-| DSH 侧 `mcp__vscode__*` 工具可见 | 已修复并验证（默认 **40**，collaborate 组默认关；4 组全开 49） |
+| DSH 侧 `mcp__vscode__*` 工具可见 | 已修复并验证（默认 **41**，collaborate 组默认关；4 组全开 50） |
 | 端到端实调·只读 | 已修复并验证（`npm run e2e` → **26/26**，走 CLI → 管道 → 扩展同一条链路） |
 | 端到端实调·写类 | 已修复并验证（`npm run e2e:write` → **13/13**，沙箱建一次性 git 仓库，用例结束删掉） |
 | 冷启动自动拉起 VS Code | 已修复并验证（22–34s；`--spawn-timeout` 默认 90s + 30s 重发、最多 2 次） |
@@ -205,3 +205,23 @@ VS Code 的默认 `files.exclude` 不含 `node_modules`，所以 `**/*.md` 的�
   工具已自动回退，但直接用 provider 会误判成"没有可用动作"。
 - `--new-window` 在已有残留 Code.exe 进程时会被静默转发给旧实例，新窗口根本不开或开了不带文件夹；
   冷启动实验前必须先 `Get-Process Code | Stop-Process -Force`。
+
+## 八、0.5.4 —— 两个「找不到符号」的入口
+
+0.5.3 有 40 个工具，但「按名字找符号在哪个文件」只能靠 `search_symbols`（文本搜索）硬凑，
+而 README 把它写成「类比 Ctrl+T」，容易让人以为它查的是符号索引。这一版补上真正的入口，并修掉 `rename_symbol` 的定位错位。
+
+| 改动 | 结论 |
+|---|---|
+| 新增 `workspace_symbols` | 真正的符号索引检索（`vscode.executeWorkspaceSymbolProvider`）。**冷窗口首次调用返回空**：语言服务按需初始化、索引未建。工具会自己打开一个 `src/**` 源文件，等 700ms × 3 次重试，实测冷窗口首调即返回结果 |
+| `rename_symbol` 支持符号名 | 新增 `symbol` / `occurrence`，工具自己定位声明处的标识符，不必调用方算列 |
+| 修 `SymbolSpan.startLine` 基准混用 | span 里是 **1 起**的行号，原实现又 `+1` 再拿去 `lineAt()`（要 0 起），位置永远落在空行上 —— 语言服务于是报「无法重命名此元素」。直给 `line=1 character=17` 能成功，证明 provider 没问题，是定位算错 |
+| 修 README 误导 | `search_symbols` 是文本匹配；真正的 `Ctrl+T` 现在是 `workspace_symbols` |
+
+实测（`server 0.5.4 / 41 tools`，`npm test` ALL CHECKS PASSED，`test:offline` PASSED）：
+
+| 场景 | 结果 |
+|---|---|
+| `rename_symbol {file, symbol:"oldName", newName:"renamedFn2"}` | `applied:true`，同文件两处引用一起改掉 |
+| `workspace_symbols {query:"gitStatus"}`（冷窗口） | `src/services/git.ts:366 Function gitStatus()` —— 自愈生效 |
+| `workspace_symbols`（工作区无 tsconfig，如 Note11Tpro 根） | 返回 `[]`，属预期：没有语言服务项目就没有索引 |

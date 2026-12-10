@@ -12,7 +12,8 @@ vsab 的编辑工具走 LSP / `WorkspaceEdit`，是原子的、可撤销的、�
 | 改一个函数体 | `replace_symbol_body` | ✗ | 按符号范围改。行号编辑一旦文件变动就会连下一个函数一起删掉 |
 | 在符号前后插入 | `insert_before_symbol` / `insert_after_symbol` | ✗ | 同上，不需要先数行号 |
 | 改一行 | `apply_edit`（带 `oldText`） | `edit` | 两者都行；`apply_edit` 多了 diff 审阅与冲突检测 |
-| 重命名符号 | `rename_symbol`（LSP） | ✗ | 连 import 一起改，这是 LSP 的活，正则替不了 |
+| 重命名符号 | `rename_symbol`（LSP，给 `symbol` 即可） | ✗ | 连 import 一起改，这是 LSP 的活，正则替不了 |
+| 找某个符号在哪个文件 | `workspace_symbols` | `grep -rn` | 走语言服务的符号索引，只回声明处；文本搜索会把调用点、注释、字符串一起捞出来 |
 | 全文/正则批量替换 | ✗ | `ultra_replace` / `ultra_regex` | 批量替换与符号语义无关，走 shell 更快 |
 | 看当前错误 | `get_diagnostics` | `tsc --noEmit` | 语言服务已经算好了，省一次构建 |
 | 改完验证有没有弄坏 | `run_and_check` | ✗ | 它把命令前后的诊断做差分（`introduced` / `fixed`） |

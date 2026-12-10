@@ -226,13 +226,43 @@ export async function renameSymbol(opts: { file: string; line: number; character
   const uri = resolveFileUri(opts.file);
   const doc = await openDocument(uri);
   const pos = toPosition(doc, opts.line, opts.character);
-  const edit = await vscode.commands.executeCommand<vscode.WorkspaceEdit | undefined>(
-    "vscode.executeDocumentRenameProvider",
-    uri,
-    pos,
-    opts.newName,
-  );
-  if (!edit) return { applied: false, filesChanged: [], message: "no rename provider produced an edit" };
+  // TypeScript 的 rename provider 对"打开了但没显示过"的文档会直接说
+  // 「无法重命名此元素」。先让它成为活动编辑器再问一次。
+  try {
+    await vscode.window.showTextDocument(doc, { preview: true, preserveFocus: true });
+  } catch {
+    /* 显示失败就照常继续，provider 自己会给答案 */
+  }
+  const askRename = async (): Promise<vscode.WorkspaceEdit | undefined> => {
+    try {
+      return await vscode.commands.executeCommand<vscode.WorkspaceEdit | undefined>(
+        "vscode.executeDocumentRenameProvider",
+        uri,
+        pos,
+        opts.newName,
+      );
+    } catch {
+      // TypeScript 在项目/文件刚被加载时直接抛「无法重命名此元素」；
+      // 这不是"不可重命名"，只是还没准备好。
+      return undefined;
+    }
+  };
+  let edit = await askRename();
+  if (!edit) {
+    // 预热：能拿到 document symbols 就说明语言服务已把这个文件装进项目。
+    await vscode.commands.executeCommand("vscode.executeDocumentSymbolProvider", uri);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    edit = await askRename();
+  }
+  if (!edit) {
+    return {
+      applied: false,
+      filesChanged: [],
+      message:
+        "语言服务拒绝重命名（不可重命名的元素，或该文件尚未进入语言服务项目）。" +
+        "位置：" + (opts.line) + ":" + (opts.character) + "（1 起）",
+    };
+  }
   const files = new Set<string>();
   const folder = activeFolder();
   for (const [changedUri] of edit.entries()) files.add(relPath(changedUri, folder));
