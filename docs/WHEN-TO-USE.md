@@ -30,11 +30,25 @@ vsab 的编辑工具走 LSP / `WorkspaceEdit`，是原子的、可撤销的、�
 2. **`executeLinkProvider` 在 TypeScript 文件上返回 0 条**（TS 语言服务不注册 link provider），
    Markdown 才有；而且 Markdown 的相对链接以 root-relative Uri 返回，Windows 上会被当成绝对路径。
 3. **`edit` 组的危险工具默认要审批**（`approvalMode: destructive-only`）。
-   在无人的窗口里批量跑 `apply_edit` / `replace_symbol_body` 会卡满 60 秒再超时 ——
-   要么单条手工确认，要么把 `vsab.security.approvalMode` 显式设为 `never`（记得改回来）。
+   在无人的窗口里批量跑 `apply_edit` / `replace_symbol_body` 会卡满 60 秒再超时。
+   0.5.2 起可以**按请求**给 `approvalMode`（CLI `--approval-mode never`），不必改用户设置——
+   挂了不带这个字段的 MCP 客户端仍按设置走，所以批量写仍要显式给。
 
 ## 不要做的事
 
 - 不要用 `bash` 里的 `>` 或 `sed -i` 改源码，然后指望编辑器知道 —— 编辑器不会自动重载，下次 `read_file_range` 读到的是旧缓冲。
 - 不要用「行号编辑」（`rename_file` 之外的按行删改）—— 文件一变动行号就漂，符号级工具没有这个问题。
 - 不要把 `git` 操作全交给 `vscode.git` 扩展 —— 它只发现工作区根那一层仓库，嵌套布局会漏。
+
+## 维护者自检（改完代码／发版前）
+
+```bash
+npm run typecheck                        # 类型
+npm run build && npm test                # 单元 + 工具表（40 条离线断言）
+npm run e2e                              # 只读端到端 26 条，走 CLI → 管道 → 扩展
+npm run e2e:write                        # 写类端到端 13 条，沙箱里建一次性 git 仓库
+node dist/cli.js doctor --workspace <工作区>   # server 版本 / 工具数 / 通道
+```
+
+`e2e:write` 需要 `--approval-mode never`（脚本自带），否则在无人窗口会等审批；
+它建在 `work/tmp/e2e-write-sandbox`，用例结束自动删，不碰真实仓库。
