@@ -7,6 +7,7 @@ import { gitBlame, gitConflicts, gitDiff, gitStatus } from "../services/git";
 import { activeFolder, relPath, resolveFileUri } from "../services/workspace";
 import { pipePath } from "../transport/pipe-name";
 import type { ToolDefinition } from "../core/types";
+import { resetUsage, usageSnapshot } from "../core/usage";
 
 export const senseTools: ToolDefinition[] = [
   {
@@ -625,6 +626,26 @@ export const senseTools: ToolDefinition[] = [
         }
       }
       return hits;
+    },
+  },
+  {
+    name: "get_usage_stats",
+    group: "sense",
+    title: "工具调用统计",
+    description:
+      "返回本会话（扩展激活以来）每个 vsab 工具被调用过多少次，按次数降序。" +
+      "用来回答「agent 到底有没有在用这些工具」：次数为 0 的常用工具说明那条工作走了 bash/python/OPS。" +
+      "reset=true 先清零再返回，便于从此刻起观察。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        limit: { type: "number", description: "返回的工具种类上限（默认 50）。", default: 50 },
+        reset: { type: "boolean", description: "先清零再返回。", default: false },
+      },
+    },
+    handler: async (args) => {
+      if (args.reset) resetUsage();
+      return usageSnapshot(typeof args.limit === "number" ? args.limit : undefined);
     },
   },
 ];

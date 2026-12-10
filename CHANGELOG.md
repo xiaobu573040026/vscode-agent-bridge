@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0 — 工具使用统计（把「有没有在用」变成数字）
+
+- 新增 `get_usage_stats`：返回本会话每个工具被调用过多少次（按次数降序），`reset=true` 先清零再返回。
+- `tools/call` 在分发**前**计数，所以失败的调用也会计入（`src/core/usage.ts`，扩展激活时清零）。
+- 动机：vsab 建到 50+ 个工具后，「agent 到底用没用」一直只能靠猜——现在能查。次数为 0 的常用工具说明那条工作走了 bash/python/OPS。
+- 工具数 **54**（默认组 49 + collaborate 5）。
+
 ## 0.6.1 — git_changed_files 报告当前分支
 
 - `get_changed_files` 的每个仓库结果新增 `branch` 字段（`git branch --show-current`）：agent 看改动时能直接知道在哪个分支上，不必再跑一次 `git branch`。分离 HEAD 或读取失败时字段缺省，不报错。

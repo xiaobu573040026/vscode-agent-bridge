@@ -180,6 +180,7 @@ VS Code 1.149.0 / Windows 11 / Node 24，扩展装进真实编辑器后逐项调
 | `get_call_hierarchy` | 谁调用它（`incoming`）/ 它调用谁（`outgoing`），跨文件结构化 |
 | `get_signature_help` | 光标处调用的参数列表与当前参数位置 |
 | `get_document_links` | 文件内可跳转链接（含相对链接解析） |
+| `get_usage_stats` | 本会话各 vsab 工具的调用次数（按次数降序），`reset=true` 清零；用来验证 agent 是否真的在用这些工具 |
 | `get_changed_files` | 跨嵌套仓库的工作树改动清单，带 `kind` 分类、每仓库计数与当前分支 `branch` |
 | `workspace_symbols` | 按名字在整工作区检索符号索引（真正的 `Ctrl+T`）；冷窗口会自动唤醒语言服务后重试 |
 | `list_directory` | 列目录结构（`depth` ≤6），默认跳过 `node_modules` 等重目录，条目带 `/` 后缀表示目录 |

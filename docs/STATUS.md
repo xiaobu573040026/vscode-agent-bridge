@@ -274,6 +274,18 @@ VS Code 的默认 `files.exclude` 不含 `node_modules`，所以 `**/*.md` 的�
 `variablesReference=0` 表示标量、无子项，直接返回空数组而不是发请求（否则调试器报错）。
 默认工具数 48 → 50。
 
+## 十七、0.7.0（工具使用统计）
+
+| 项 | 变化 |
+| --- | --- |
+| 计数位置 | `src/transport/rpc.ts` 的 `tools/call` 分支，**分发前**调用 `recordToolCall(name)`（失败也计入） |
+| 存储 | `src/core/usage.ts` 内存计数，扩展激活时清零；`reset` 参数可手动清零 |
+| 暴露 | 新工具 `get_usage_stats`（sense 组）→ `{ since, total, byTool[] }` |
+| 测试 | `offlineTools.length === 54`、`--groups sense` 28 条断言已同步 |
+| 工具数 | **54**（默认组 49 + collaborate 5） |
+
+**为什么值得单独一个版本**：此前「agent 有没有积极用 vsab」只能靠翻日志或看人脸色——现在一个调用就能回答。这就是「二次即检查」：同一个疑问出现两次以上，就把它变成可执行、可测量的检查。
+
 ## 十六、0.6.1（git 状态带分支名）
 
 `get_changed_files` 的每个仓库结果新增 `branch`（`git branch --show-current`）：agent 看改动时直接知道在哪个分支，少跑一次 `git branch`。分离 HEAD 或读取失败时缺省，不报错。

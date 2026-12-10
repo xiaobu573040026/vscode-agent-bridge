@@ -1,5 +1,6 @@
 import type { ToolRegistry } from "../core/registry";
 import type { ToolContext, ToolGroup } from "../core/types";
+import { recordToolCall } from "../core/usage";
 
 export const SERVER_NAME = "vscode-agent-bridge";
 // Read from package.json so the advertised version can never drift from the
@@ -103,6 +104,8 @@ export async function handleMessage(message: JsonRpcRequest, host: RpcHost, clie
 
     case "tools/call": {
       const name = params.name as string;
+      // Counted before dispatch so a tool that keeps failing still shows up in usage.
+      recordToolCall(name);
       const args = (params.arguments as Record<string, unknown>) ?? {};
       const controller = new AbortController();
       const key = callKey(client, id);
