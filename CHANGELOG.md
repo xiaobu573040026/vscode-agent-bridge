@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.5.3
+
+### `mcp` 子命令也认 `--approval-mode`
+
+0.5.2 让审批模式能随 `tools/call` 请求走，但那只对 `call` 子命令有用 ——
+`mcp` 把客户端的帧原样转发，而客户端（DSH 的 mcp-client 之类）不会自己加这个字段，
+于是「经 MCP 批量写」还是卡在编辑器的审批提示上。现在 `mcp --approval-mode never`
+会把该模式附在每个转发帧里；编辑器侧仍是「请求优先、设置兜底」，`workspaceOnly` 照旧生效。
+
+实测（同一份配置 `destructive-only`，同一个危险工具 `apply_edit`）：
+
+| 启动方式 | 结果 |
+|---|---|
+| `mcp --workspace <dir>` | 60150 ms 后 `tool apply_edit was denied by the user`（无人点审批） |
+| `mcp --workspace <dir> --approval-mode never` | **167 ms** 返回 `applied: true`，文件已改 |
+
+生成的客户端配置（`config --format yaml|json`）**不会**自动带这个参数 ——
+默认应当是要人确认；需要无人值守的客户端自己加。
+
 ## 0.5.2
 
 ### 请求级审批模式：脚本化写操作不必改用户设置

@@ -30,9 +30,9 @@ vsab 的编辑工具走 LSP / `WorkspaceEdit`，是原子的、可撤销的、�
 2. **`executeLinkProvider` 在 TypeScript 文件上返回 0 条**（TS 语言服务不注册 link provider），
    Markdown 才有；而且 Markdown 的相对链接以 root-relative Uri 返回，Windows 上会被当成绝对路径。
 3. **`edit` 组的危险工具默认要审批**（`approvalMode: destructive-only`）。
-   在无人的窗口里批量跑 `apply_edit` / `replace_symbol_body` 会卡满 60 秒再超时。
-   0.5.2 起可以**按请求**给 `approvalMode`（CLI `--approval-mode never`），不必改用户设置——
-   挂了不带这个字段的 MCP 客户端仍按设置走，所以批量写仍要显式给。
+   在无人的窗口里批量跑 `apply_edit` / `replace_symbol_body` 会卡满 60 秒再被判拒绝（实测 60150ms → `denied by the user`）。
+   0.5.2 起可以**按请求**给 `approvalMode`（`call --approval-mode never`）；0.5.3 起
+   `mcp --approval-mode never` 也会把它附在每个转发帧上（实测 167ms 成功），不必改用户设置，`workspaceOnly` 照旧生效。
 
 ## 不要做的事
 

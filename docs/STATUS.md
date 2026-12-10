@@ -180,6 +180,10 @@ VS Code 的默认 `files.exclude` 不含 `node_modules`，所以 `**/*.md` 的�
     根因是脚本默认工作区取了 `process.cwd()`（= 包目录 `projects/vsab`），`SYM` 前缀被拼两遍；
     默认值改成仓库上两级后 26/26
 
+23. 0.5.3 `mcp --approval-mode never` 实测对照：同一份 `destructive-only` 配置下，`mcp` 不带该参数调 `apply_edit`
+    → **60150ms** 后 `tool apply_edit was denied by the user`；带 `never` → **167ms** `applied: true` 且文件已改。
+    顺带修正一处遗留污染：测试期间曾把 `vsab.security.approvalMode` 写成 `never`，已从用户设置删除（恢复默认）
+
 ## 六、待办（对标上游，按收益排序）
 
 - 已实现 P0 `run_and_check`（0.2.0）：跑命令前后比对诊断，回报 `introduced`/`fixed`/`settledMs`/`autoSettled`；`surface` 可选 `host`|`terminal`。0.3.0 另有 `get_git_diff`/`get_blame`/`list_conflicts` 补齐 git 侧自验。

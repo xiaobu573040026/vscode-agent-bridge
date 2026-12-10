@@ -169,7 +169,8 @@ function help(): void {
     "vscode-agent-bridge " + SERVER_VERSION + " —— 把 MCP 客户端桥接到 VS Code 智能体桥扩展",
     "",
     "Usage:",
-    "  vscode-agent-bridge mcp    [--workspace <dir>]           run a stdio MCP server backed by the extension",
+    "  vscode-agent-bridge mcp    [--workspace <dir>] [--approval-mode <mode>]",
+    "                                                            run a stdio MCP server backed by the extension",
     "  vscode-agent-bridge call   <tool> [--json <args>] [--workspace <dir>]",
     "  vscode-agent-bridge list   [--workspace <dir>]",
     "  vscode-agent-bridge doctor [--workspace <dir>]",
@@ -189,6 +190,12 @@ function help(): void {
     "",
     "  --groups sense,edit,run,collaborate   which groups the offline tool list exposes",
     "                                        (default: sense,edit,run)",
+    "",
+    "  --approval-mode <always|destructive-only|never>",
+    "                      attach this to every forwarded tools/call, so a headless",
+    "                      client never stalls on the editor's approval prompt; the",
+    "                      editor still enforces workspaceOnly. Default: whatever",
+    "                      `vsab.security.approvalMode` says.",
     "",
     "The workspace defaults to the current directory. It must match the folder that is open in VS Code,",
     "because the channel name is derived from the folder path.",
@@ -412,7 +419,15 @@ async function runMcp(opts: Options): Promise<void> {
         } catch (err) {
           return answer ? toolErrorFrame(id, "vsab: " + (err as Error).message) : undefined;
         }
-        return answer ? forward(id, method, params, true) : undefined;
+        // Request-level approval mode rides along with the forwarded frame: the
+        // extension reads payload.approvalMode before its own setting, so a stdio
+        // server started with --approval-mode can write in bulk without the client
+        // having to touch `vsab.security.approvalMode`.
+        const withMode =
+          opts.approvalMode && params && typeof params === "object"
+            ? { ...(params as Record<string, unknown>), approvalMode: opts.approvalMode }
+            : params;
+        return answer ? forward(id, method, withMode, true) : undefined;
       }
 
       default:

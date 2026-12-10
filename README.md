@@ -84,6 +84,13 @@ node "<扩展目录>/dist/cli.js" config --format json --workspace .            
 
 发布到 npm 后也可以用 `npx -y vscode-agent-bridge mcp --workspace <dir>`。
 
+无人值守的客户端（批处理、CI、后台 agent）如果在无窗口环境里调危险工具，
+加 `--approval-mode never` 让它别卡在编辑器的审批提示上（编辑器仍然守 `workspaceOnly`）：
+
+```bash
+node dist/cli.js mcp --workspace <dir> --approval-mode never
+```
+
 不接客户端也能直接调，用于排障和脚本：
 
 ```bash
@@ -216,7 +223,7 @@ VS Code 1.149.0 / Windows 11 / Node 24，扩展装进真实编辑器后逐项调
 四道闸，默认全部收紧：
 
 1. **工作区边界**：`vsab.security.workspaceOnly`（默认 `true`）——相对路径按工作区解析，绝对路径越界直接报错 `path escapes the workspace`。
-2. **审批模式**：`vsab.security.approvalMode` = `always` / `destructive-only`（默认）/ `never`。危险工具会弹窗征求同意。
+2. **审批模式**：`vsab.security.approvalMode` = `always` / `destructive-only`（默认）/ `never`。危险工具会弹窗征求同意。也可以按调用覆盖：`tools/call` 带 `approvalMode`，或 stdio 服务器启动时给 `--approval-mode`（请求优先、设置兜底，`workspaceOnly` 不受影响）。
 3. **命令白名单**：`vsab.security.commandAllowlist`，支持 `workbench.action.*` 这类通配。`execute_vscode_command` 不在名单里一律拒绝。
 4. **审计**：每次调用记录时间、客户端、工具、耗时、成败，环形保留 `vsab.audit.maxEntries` 条（默认 500），面板里可查可清。
 
