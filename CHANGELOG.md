@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.0
+
+### 编辑类工具不再走审批（实测驱动的行为变更）
+
+**背景**：一次真实排查发现，无人值守时 vsab 的写操作**全部不可用** —— 它们都是 `dangerous`，走 `requireApproval`，而通知在 60 秒后超时返回 `false`，agent 拿到的是 `denied by the user`，和用户真的点拒绝无法区分。于是 agent 的写入路径系统性流向 bash / python，53 个工具里写的那一半等于不存在。
+
+- **8 个编辑类工具移除 `dangerous`**：`apply_edit` / `propose_edit` / `replace_symbol_body` / `insert_before_symbol` / `insert_after_symbol` / `rename_symbol` / `copy_file` / `revert_file`。理由：它们都是 `WorkspaceEdit` 或可撤销文件操作，Ctrl+Z 能回退，不需要事前点头。
+- **保留审批的**：`execute_command` / `run_and_check` / `execute_vscode_command` / `git_stage` / `debug_start` / `debug_evaluate` —— 执行命令、改 git 索引、执行任意表达式，后果不可撤销。
+- **审批超时不再静默**：超时时弹一条明确的警告（"审批超时 60s 无人响应，已按拒绝处理 —— <原因>"），返回文案也区分了「用户点了拒绝」与「超时无人响应」。
+
+实测：降级后同一个 `replace_symbol_body` 调用从 `denied by the user` 变成直接成功（`resolvedBy: scan-braces`，323-331 → 323-332），随后 `get_diagnostics` 返回 `No diagnostics`。
+
+
 ## 0.5.9
 
 ### 调试推进与求值自愈

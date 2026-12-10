@@ -51,7 +51,6 @@ export const editTools: ToolDefinition[] = [
     description:
       "只有人点了接受才真正改动文件：扩展会打开 VS Code diff 展示拟改内容并等待确认。" +
       "任何非微不足道的改动都优先用它，而不是 apply_edit。每条 edit 规格是 {file, newContent}、{file, oldText, newText} 或 {file, startLine, endLine, newText}。",
-    dangerous: true,
     inputSchema: {
       type: "object",
       properties: {
@@ -109,7 +108,6 @@ export const editTools: ToolDefinition[] = [
     title: "直接应用修改",
     description:
       "不经 diff 预览直接写盘。受 vsab.security.approvalMode 约束。edit 规格格式与 propose_edit 相同。",
-    dangerous: true,
     inputSchema: {
       type: "object",
       properties: {
@@ -161,7 +159,6 @@ export const editTools: ToolDefinition[] = [
     description:
       "让编辑器丢掉内存缓冲、重新读磁盘。别的工具在编辑器外改了文件时，编辑器不会自动重载，" +
       "此时 read_file_range 返回的是旧内容；先调用它再读，才能拿到真实文件。编辑器里有未保存改动时默认拒绝（传 force: true 才丢弃）。",
-    dangerous: true,
     inputSchema: {
       type: "object",
       properties: {
@@ -181,7 +178,6 @@ export const editTools: ToolDefinition[] = [
       "由 LSP 驱动的全工作区重命名，连 import 一起改。\n" +
       "最省事的给法：file + symbol + newName —— 工具自己定位声明处的标识符（支持 Class.member），不用自己算列。\n" +
       "也可以直接给 line/character 让位置正好落在符号上。",
-    dangerous: true,
     inputSchema: {
       type: "object",
       properties: {
@@ -403,7 +399,6 @@ export const editTools: ToolDefinition[] = [
       "用符号名替换整个声明（签名 + 函数体），不用数行号。行号在文件变动后必然失效，" +
       "而符号范围由语言服务给出，改错范围会整段删掉下一个函数——这是行号编辑最贵的错。" +
       "同名符号有多个时直接报错并列出候选，需用 occurrence 指定（0 起）。",
-    dangerous: true,
     inputSchema: {
       type: "object",
       properties: {
@@ -431,7 +426,6 @@ export const editTools: ToolDefinition[] = [
     group: "edit",
     title: "在符号后插入",
     description: "在某个符号声明结束之后插入文本（新函数、新导出、下一个方法）。不需要知道行号。",
-    dangerous: true,
     inputSchema: {
       type: "object",
       properties: {
@@ -457,7 +451,6 @@ export const editTools: ToolDefinition[] = [
     group: "edit",
     title: "在符号前插入",
     description: "在某个符号声明之前插入文本（import、辅助函数、文档注释）。不需要知道行号。",
-    dangerous: true,
     inputSchema: {
       type: "object",
       properties: {
@@ -485,7 +478,6 @@ export const editTools: ToolDefinition[] = [
     description:
       "按字节复制文件（父目录自动创建）。默认拒绝覆盖已存在的目标；" +
       "与 rename_file 不同，源文件保留。",
-    dangerous: true,
     inputSchema: {
       type: "object",
       properties: {

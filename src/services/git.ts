@@ -321,6 +321,7 @@ export interface StatusMultiResult {
 }
 
 function classifyStatus(index: string, worktree: string): StatusEntry["kind"] {
+  // porcelain v1 的两列：index = 暂存区状态，worktree = 工作区状态
   const pair = index + worktree;
   if (pair === "??") return "untracked";
   if (index === "U" || worktree === "U" || pair === "AA" || pair === "DD") return "conflicted";

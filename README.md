@@ -319,3 +319,14 @@ npm run package     # 打 vsix
 MIT。见 [LICENSE](LICENSE)。
 
 本项目在架构思想上受益于若干公开的 VS Code MCP 实现；代码为独立实现，未复制任何上游源文件。
+
+## 审批模型
+
+写操作分两档，默认 `vsab.security.approvalMode: destructive-only`：
+
+| 档位 | 工具 | 为什么不问 |
+| --- | --- | --- |
+| **不问** | `apply_edit` / `propose_edit` / `replace_symbol_body` / `insert_before_symbol` / `insert_after_symbol` / `rename_symbol` / `copy_file` / `revert_file` / `create_file` / `rename_file` / `write_file` | 都是 `WorkspaceEdit` 或可撤销的文件操作，编辑器里 Ctrl+Z 能回退 |
+| **要问** | `execute_command` / `run_and_check` / `execute_vscode_command` / `git_stage` / `debug_start` / `debug_evaluate` | 执行命令、改 git 索引、执行任意表达式 —— 后果不可撤销 |
+
+`vsab.security.approvalTimeoutMs` 默认 `60000`。**超时会按拒绝处理并弹一条警告**（0.6.0 起不再静默）—— 无人值守场景里这个超时是写操作能不能用的分水岭。

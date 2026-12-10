@@ -181,7 +181,7 @@ export class ToolRegistry {
         const ok = await ctx.requireApproval(name + " 需要人工确认（" + hazard + "）: " + summarizeArgs(args));
         if (!ok) return this.finish(name, ctx, started, false, "denied: " + name + " was blocked by the hard gate (" + hazard + ")");
       } else if (!(await this.approved(def, args, ctx))) {
-        return this.finish(name, ctx, started, false, "tool " + name + " was denied by the user");
+        return this.finish(name, ctx, started, false, "tool " + name + " was denied（用户点了拒绝，或审批超时无人响应；见 VS Code 警告）");
       }
       if (ctx.signal?.aborted) {
         return this.finish(name, ctx, started, false, "tool " + name + " was cancelled while awaiting approval");

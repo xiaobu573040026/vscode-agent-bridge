@@ -95,6 +95,11 @@ function makeHost(folder?: vscode.WorkspaceFolder): RpcHost {
           ]);
           if (answered === undefined) {
             log("approval timed out after " + timeoutMs + "ms: " + reason);
+            // Silent refusal is indistinguishable from a human clicking 拒绝, and in an
+            // unattended session it happens on every write. Say it out loud.
+            void vscode.window.showWarningMessage(
+              "智能体桥: 审批超时 " + Math.round(timeoutMs / 1000) + "s 无人响应，已按拒绝处理 —— " + reason,
+            );
             return false;
           }
           return answered === "允许";
