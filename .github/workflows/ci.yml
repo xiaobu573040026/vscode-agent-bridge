@@ -34,6 +34,16 @@ jobs:
       - name: Protocol smoke test (mocked VS Code API)
         run: npm run test
 
+      - name: Offline catalog / tool-schema checks
+        run: npm run test:offline
+
       - name: CLI bridge test (real named pipe)
         if: runner.os == 'Windows'
         run: npm run test:cli
+
+      - name: Package the VSIX
+        run: npm run package
+
+      # End-to-end checks (`npm run e2e` / `npm run e2e:write`) need a real
+      # VS Code instance with the extension loaded and a live named pipe, so they
+      # stay a local step — see docs/WHEN-TO-USE.md, 「维护者自检」.
