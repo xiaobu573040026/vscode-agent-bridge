@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 // 调试四件套注册在 run 组：collaborate 默认关闭，而"下断点看运行时"是日常动作，不该要用户先开组。
-import { debugState, setBreakpoints, startDebug, stopDebug } from "../services/debug";
+import { debugEvaluate, debugStack, debugState, debugThreads, setBreakpoints, startDebug, stopDebug } from "../services/debug";
 import { execute as executeVscodeCommand, listCommands } from "../services/commands";
 import { focusEditor, previewUrl } from "../services/nav";
 import { resolveFileUri } from "../services/workspace";
@@ -76,6 +76,51 @@ export const collaborateTools: ToolDefinition[] = [
       additionalProperties: false,
     },
     handler: async (args) => previewUrl(args.url as string),
+  },
+  {
+    name: "debug_threads",
+    group: "run",
+    title: "调试线程",
+    description: "列出活动调试会话里的线程（DAP threads）。程序停在断点上时才有意义。",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    handler: async () => debugThreads(),
+  },
+  {
+    name: "debug_stack",
+    group: "run",
+    title: "调用栈",
+    description:
+      "读当前栈帧（DAP stackTrace），回函数名与 文件:行:列。不给 threadId 时取第一个线程。" +
+      "配合 debug_evaluate 就能在真实运行时上查值，而不是靠读代码猜。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        threadId: { type: "integer", description: "线程 id；省略则用第一个线程。" },
+        levels: { type: "integer", minimum: 1, maximum: 200, default: 20 },
+      },
+      additionalProperties: false,
+    },
+    handler: async (args) => debugStack(args as never),
+  },
+  {
+    name: "debug_evaluate",
+    group: "run",
+    title: "在帧上求值",
+    description:
+      "在指定栈帧上求值（DAP evaluate），用于读变量、调用纯函数、确认运行时真实值。" +
+      "frameId 来自 debug_stack 的返回；省略则在顶层求值。表达式由被调试程序执行，属危险操作。",
+    dangerous: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        expression: { type: "string", description: "要执行的表达式，例如 `user.name` 或 `count + 1`。" },
+        frameId: { type: "integer", description: "栈帧 id（debug_stack 返回）。" },
+        context: { type: "string", enum: ["watch", "repl", "hover", "clipboard", "variables"], default: "watch" },
+      },
+      required: ["expression"],
+      additionalProperties: false,
+    },
+    handler: async (args) => debugEvaluate(args as never),
   },
   {
     name: "focus_editor",

@@ -71,3 +71,71 @@ export async function setBreakpoints(file: string, lines: number[], enabled = tr
   vscode.debug.addBreakpoints(points);
   return { count: points.length };
 }
+
+export interface DebugThread {
+  id: number;
+  name: string;
+}
+
+async function activeSession(): Promise<vscode.DebugSession> {
+  const session = vscode.debug.activeDebugSession;
+  if (!session) {
+    throw new Error("没有活动调试会话：先 debug_start 让程序停在断点上，才有栈和变量可读");
+  }
+  return session;
+}
+
+/** 调试器报告的线程（DAP `threads` 请求）。 */
+export async function debugThreads(): Promise<{ threads: DebugThread[] }> {
+  const session = await activeSession();
+  const result = await session.customRequest("threads");
+  return { threads: (result?.threads ?? []) as DebugThread[] };
+}
+
+/** 当前栈帧（DAP `stackTrace`）；不给 threadId 时取第一个线程。 */
+export async function debugStack(opts: { threadId?: number; levels?: number } = {}): Promise<{
+  threadId: number;
+  frames: Array<{ id: number; name: string; file?: string; line?: number; column?: number }>;
+  totalFrames?: number;
+}> {
+  const session = await activeSession();
+  let threadId = opts.threadId;
+  if (threadId === undefined) {
+    const threads = await session.customRequest("threads");
+    const first = threads?.threads?.[0]?.id;
+    if (first === undefined) throw new Error("调试器没有报告任何线程：程序可能还没停下来");
+    threadId = first as number;
+  }
+  const result = await session.customRequest("stackTrace", {
+    threadId,
+    startFrame: 0,
+    levels: Math.max(1, Math.min(opts.levels ?? 20, 200)),
+  });
+  const frames = (result?.stackFrames ?? []).map((frame: Record<string, unknown>) => ({
+    id: frame.id as number,
+    name: frame.name as string,
+    file: (frame.source as { path?: string } | undefined)?.path,
+    line: frame.line as number | undefined,
+    column: frame.column as number | undefined,
+  }));
+  return { threadId, frames, totalFrames: result?.totalFrames as number | undefined };
+}
+
+/** 在指定帧上求值（DAP `evaluate`），用来读变量、调用纯函数、确认运行时真实值。 */
+export async function debugEvaluate(opts: {
+  expression: string;
+  frameId?: number;
+  context?: string;
+}): Promise<{ result: string; type?: string; variablesReference?: number }> {
+  const session = await activeSession();
+  const result = await session.customRequest("evaluate", {
+    expression: opts.expression,
+    frameId: opts.frameId,
+    context: opts.context ?? "watch",
+  });
+  return {
+    result: String(result?.result ?? ""),
+    type: result?.type as string | undefined,
+    variablesReference: result?.variablesReference as number | undefined,
+  };
+}

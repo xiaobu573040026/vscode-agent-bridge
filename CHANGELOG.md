@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.6
+
+### 让 agent 真的能看运行时状态（DAP 桥）
+
+0.5.5 之后调试四件套默认可用，但只能启动/停止/设断点 —— 读不了栈和变量，「下断点」的价值只兑现了一半。
+这一版补三个：
+
+| 工具 | 作用 |
+| --- | --- |
+| `debug_threads` | DAP `threads`，列出线程 |
+| `debug_stack` | DAP `stackTrace`，回函数名 + `文件:行:列`（不给 threadId 时取第一个线程） |
+| `debug_evaluate` | DAP `evaluate`，在指定帧上求值；表达式由被调试程序执行，标 dangerous |
+
+实测（程序真停在断点上）：`debug_threads` → `[{id:0,name:"dbg-stop.mjs [27568]"}]`；
+`debug_stack` → 首帧 `add @ dbg-stop.mjs:2:15`；`debug_evaluate {expression:"a + b", frameId:0}` → `42`（number）。
+
+默认工具数 **45 → 48**。
+
 ## 0.5.5
 
 ### 调试四件套从「默认关闭」搬到默认开启

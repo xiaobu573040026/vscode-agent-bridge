@@ -250,3 +250,15 @@ VS Code 的默认 `files.exclude` 不含 `node_modules`，所以 `**/*.md` 的�
 | 离线目录断言同步 | 默认 45；`--groups sense,collaborate` 27；collaborate 仍隐藏 `execute_vscode_command` |
 
 这一版没有改任何工具实现，只改了归属 —— 但效果是「默认能力集」多出四件调试工具。
+
+## 十一、0.5.6 —— 调试从「能启动」到「能看进去」
+
+| 工具 | 机制 | 实测 |
+|---|---|---|
+| `debug_threads` | `DebugSession.customRequest("threads")` | `[{id:0, name:"dbg-stop.mjs [27568]"}]` |
+| `debug_stack` | `customRequest("stackTrace", {threadId, levels})` | 首帧 `add @ dbg-stop.mjs:2:15`，次帧 `<anonymous> @ :5:15` |
+| `debug_evaluate` | `customRequest("evaluate", {expression, frameId, context})` | `a + b` → `result:"42" type:"number"` |
+
+要点：`frameId` 必须来自 `debug_stack` 的第一帧（DAP 的栈帧 id 由调试器分配，不能自己编号）；
+没有活动会话时三个工具都直接报「先 debug_start 让程序停在断点上」而不是返回空数组 —— 空数组会被误读成"没有变量"。
+默认工具数 45 → 48。
