@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.5
+
+### 调试四件套从「默认关闭」搬到默认开启
+
+`debug_state` / `debug_start` / `debug_stop` / `set_breakpoints` 此前注册在 `collaborate` 组，
+而该组默认关闭 —— 等于「下断点、看真实运行时状态」这个能力默认根本用不了。现在归到 `run` 组：
+
+- 默认工具数 **41 → 45**；全开（四组）仍是 50。
+- `--groups sense,collaborate` 给 27 个（原 31），调试四件套不再属于 collaborate。
+- 离线目录断言同步：默认 45、分组 27、collaborate 仍隐藏 `execute_vscode_command`。
+
 ## 0.5.4
 
 ### 补上「按名字找符号」的入口，并修掉重命名定位错位

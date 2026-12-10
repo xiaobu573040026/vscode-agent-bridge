@@ -1,201 +1,201 @@
 {
-  "name": "vscode-agent-bridge",
-  "displayName": "VSCode 智能体桥",
-  "description": "把 VS Code 变成 AI 智能体的语义后端：LSP 诊断、符号导航、跨文件重命名、终端执行、调试，以及带人工确认的 diff 审阅；支持 stdio、streamable HTTP 与命名管道三种传输。",
-  "version": "0.5.4",
-  "publisher": "vsab",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/xiaobu573040026/vscode-agent-bridge.git"
-  },
-  "homepage": "https://github.com/xiaobu573040026/vscode-agent-bridge#readme",
-  "bugs": {
-    "url": "https://github.com/xiaobu573040026/vscode-agent-bridge/issues"
-  },
-  "categories": [
-    "AI",
-    "Programming Languages",
-    "Other"
+ "name": "vscode-agent-bridge",
+ "displayName": "VSCode 智能体桥",
+ "description": "把 VS Code 变成 AI 智能体的语义后端：LSP 诊断、符号导航、跨文件重命名、终端执行、调试，以及带人工确认的 diff 审阅；支持 stdio、streamable HTTP 与命名管道三种传输。",
+ "version": "0.5.5",
+ "publisher": "vsab",
+ "repository": {
+  "type": "git",
+  "url": "https://github.com/xiaobu573040026/vscode-agent-bridge.git"
+ },
+ "homepage": "https://github.com/xiaobu573040026/vscode-agent-bridge#readme",
+ "bugs": {
+  "url": "https://github.com/xiaobu573040026/vscode-agent-bridge/issues"
+ },
+ "categories": [
+  "AI",
+  "Programming Languages",
+  "Other"
+ ],
+ "keywords": [
+  "mcp",
+  "model context protocol",
+  "agent",
+  "copilot",
+  "cursor",
+  "claude",
+  "llm",
+  "vscode",
+  "ai",
+  "lsp"
+ ],
+ "license": "MIT",
+ "engines": {
+  "vscode": "^1.90.0"
+ },
+ "activationEvents": [
+  "onStartupFinished"
+ ],
+ "main": "./dist/extension.js",
+ "bin": {
+  "vscode-agent-bridge": "./dist/cli.js"
+ },
+ "contributes": {
+  "commands": [
+   {
+    "command": "vsab.openPanel",
+    "title": "智能体桥: 打开控制面板",
+    "category": "智能体桥"
+   },
+   {
+    "command": "vsab.startServer",
+    "title": "智能体桥: 启动服务",
+    "category": "智能体桥"
+   },
+   {
+    "command": "vsab.stopServer",
+    "title": "智能体桥: 停止服务",
+    "category": "智能体桥"
+   },
+   {
+    "command": "vsab.copyConfig",
+    "title": "智能体桥: 复制客户端配置",
+    "category": "智能体桥"
+   },
+   {
+    "command": "vsab.showLog",
+    "title": "智能体桥: 查看日志",
+    "category": "智能体桥"
+   }
   ],
-  "keywords": [
-    "mcp",
-    "model context protocol",
-    "agent",
-    "copilot",
-    "cursor",
-    "claude",
-    "llm",
-    "vscode",
-    "ai",
-    "lsp"
-  ],
-  "license": "MIT",
-  "engines": {
-    "vscode": "^1.90.0"
-  },
-  "activationEvents": [
-    "onStartupFinished"
-  ],
-  "main": "./dist/extension.js",
-  "bin": {
-    "vscode-agent-bridge": "./dist/cli.js"
-  },
-  "contributes": {
-    "commands": [
-      {
-        "command": "vsab.openPanel",
-        "title": "智能体桥: 打开控制面板",
-        "category": "智能体桥"
-      },
-      {
-        "command": "vsab.startServer",
-        "title": "智能体桥: 启动服务",
-        "category": "智能体桥"
-      },
-      {
-        "command": "vsab.stopServer",
-        "title": "智能体桥: 停止服务",
-        "category": "智能体桥"
-      },
-      {
-        "command": "vsab.copyConfig",
-        "title": "智能体桥: 复制客户端配置",
-        "category": "智能体桥"
-      },
-      {
-        "command": "vsab.showLog",
-        "title": "智能体桥: 查看日志",
-        "category": "智能体桥"
-      }
-    ],
-    "configuration": {
-      "title": "VSCode 智能体桥",
-      "properties": {
-        "vsab.enabled": {
-          "type": "boolean",
-          "default": true,
-          "description": "启用桥接服务"
-        },
-        "vsab.transport.pipe": {
-          "type": "boolean",
-          "default": true,
-          "description": "启用命名管道（本机 CLI）"
-        },
-        "vsab.transport.http": {
-          "type": "boolean",
-          "default": false,
-          "description": "启用 MCP streamable HTTP"
-        },
-        "vsab.http.port": {
-          "type": "number",
-          "default": 3921,
-          "description": "HTTP 端口，仅绑定 127.0.0.1"
-        },
-        "vsab.http.token": {
-          "type": "string",
-          "default": "",
-          "description": "可选 Bearer token（空表示不校验）"
-        },
-        "vsab.http.workspace": {
-          "type": "string",
-          "default": "",
-          "description": "多根窗口下 HTTP 传输服务的文件夹名或路径（空表示第一个根；管道传输每根一条，不受此限制）"
-        },
-        "vsab.tools.sense": {
-          "type": "boolean",
-          "default": true,
-          "description": "感知组：诊断/符号/引用/大纲"
-        },
-        "vsab.tools.edit": {
-          "type": "boolean",
-          "default": true,
-          "description": "编辑组：diff 审阅/WorkspaceEdit/改名"
-        },
-        "vsab.tools.run": {
-          "type": "boolean",
-          "default": true,
-          "description": "运行组：终端/任务"
-        },
-        "vsab.tools.collaborate": {
-          "type": "boolean",
-          "default": false,
-          "description": "协同组：调试/预览/VSCode 命令"
-        },
-        "vsab.disabledTools": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "default": [],
-          "description": "逐项关闭的工具名（面板里的单个开关）"
-        },
-        "vsab.security.approvalMode": {
-          "type": "string",
-          "enum": [
-            "always",
-            "destructive-only",
-            "never"
-          ],
-          "default": "destructive-only",
-          "description": "危险操作的确认策略"
-        },
-        "vsab.security.approvalTimeoutMs": {
-          "type": "number",
-          "default": 60000,
-          "minimum": 0,
-          "description": "确认弹窗等多久没人点就按拒绝处理（毫秒，0 表示无限等待）。智能体会话里没人点弹窗，无限等待会让调用一直挂着"
-        },
-        "vsab.security.workspaceOnly": {
-          "type": "boolean",
-          "default": true,
-          "description": "文件参数限制在工作区内"
-        },
-        "vsab.security.allowDangerousCommands": {
-          "type": "boolean",
-          "default": false,
-          "description": "解除 execute_command 的硬门控（递归强删/格式化/刷机/强制推送等命令即使 approvalMode=never 也要人确认）。默认 false"
-        },
-        "vsab.limits.maxResultChars": {
-          "type": "number",
-          "default": 40000,
-          "description": "单次工具结果的字符预算：超出后保留头 60% + 尾 40% 并明确标注截断（0 表示不裁剪）"
-        },
-        "vsab.security.commandAllowlist": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "default": [
-            "workbench.action.files.save",
-            "editor.action.formatDocument"
-          ],
-          "description": "execute_vscode_command 允许的命令"
-        },
-        "vsab.audit.maxEntries": {
-          "type": "number",
-          "default": 500,
-          "description": "审计日志保留条数"
-        }
-      }
+  "configuration": {
+   "title": "VSCode 智能体桥",
+   "properties": {
+    "vsab.enabled": {
+     "type": "boolean",
+     "default": true,
+     "description": "启用桥接服务"
+    },
+    "vsab.transport.pipe": {
+     "type": "boolean",
+     "default": true,
+     "description": "启用命名管道（本机 CLI）"
+    },
+    "vsab.transport.http": {
+     "type": "boolean",
+     "default": false,
+     "description": "启用 MCP streamable HTTP"
+    },
+    "vsab.http.port": {
+     "type": "number",
+     "default": 3921,
+     "description": "HTTP 端口，仅绑定 127.0.0.1"
+    },
+    "vsab.http.token": {
+     "type": "string",
+     "default": "",
+     "description": "可选 Bearer token（空表示不校验）"
+    },
+    "vsab.http.workspace": {
+     "type": "string",
+     "default": "",
+     "description": "多根窗口下 HTTP 传输服务的文件夹名或路径（空表示第一个根；管道传输每根一条，不受此限制）"
+    },
+    "vsab.tools.sense": {
+     "type": "boolean",
+     "default": true,
+     "description": "感知组：诊断/符号/引用/大纲"
+    },
+    "vsab.tools.edit": {
+     "type": "boolean",
+     "default": true,
+     "description": "编辑组：diff 审阅/WorkspaceEdit/改名"
+    },
+    "vsab.tools.run": {
+     "type": "boolean",
+     "default": true,
+     "description": "运行组：终端/任务"
+    },
+    "vsab.tools.collaborate": {
+     "type": "boolean",
+     "default": false,
+     "description": "协同组：调试/预览/VSCode 命令"
+    },
+    "vsab.disabledTools": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "default": [],
+     "description": "逐项关闭的工具名（面板里的单个开关）"
+    },
+    "vsab.security.approvalMode": {
+     "type": "string",
+     "enum": [
+      "always",
+      "destructive-only",
+      "never"
+     ],
+     "default": "destructive-only",
+     "description": "危险操作的确认策略"
+    },
+    "vsab.security.approvalTimeoutMs": {
+     "type": "number",
+     "default": 60000,
+     "minimum": 0,
+     "description": "确认弹窗等多久没人点就按拒绝处理（毫秒，0 表示无限等待）。智能体会话里没人点弹窗，无限等待会让调用一直挂着"
+    },
+    "vsab.security.workspaceOnly": {
+     "type": "boolean",
+     "default": true,
+     "description": "文件参数限制在工作区内"
+    },
+    "vsab.security.allowDangerousCommands": {
+     "type": "boolean",
+     "default": false,
+     "description": "解除 execute_command 的硬门控（递归强删/格式化/刷机/强制推送等命令即使 approvalMode=never 也要人确认）。默认 false"
+    },
+    "vsab.limits.maxResultChars": {
+     "type": "number",
+     "default": 40000,
+     "description": "单次工具结果的字符预算：超出后保留头 60% + 尾 40% 并明确标注截断（0 表示不裁剪）"
+    },
+    "vsab.security.commandAllowlist": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "default": [
+      "workbench.action.files.save",
+      "editor.action.formatDocument"
+     ],
+     "description": "execute_vscode_command 允许的命令"
+    },
+    "vsab.audit.maxEntries": {
+     "type": "number",
+     "default": 500,
+     "description": "审计日志保留条数"
     }
-  },
-  "scripts": {
-    "build": "node esbuild.mjs",
-    "watch": "node esbuild.mjs --watch",
-    "build:test": "esbuild test/smoke.ts --bundle --platform=node --format=cjs --alias:vscode=./test/vscode-mock.ts --outfile=dist-test/smoke.cjs",
-    "test": "npm run build && npm run build:test && node dist-test/smoke.cjs",
-    "test:cli": "node test/cli-test.mjs",
-    "test:offline": "npm run build && node test/cli-offline-test.mjs",
-    "package": "npm run build && npx @vscode/vsce package --no-dependencies",
-    "typecheck": "tsc --noEmit",
-    "e2e": "node scripts/e2e-check.mjs",
-    "e2e:write": "node scripts/e2e-write-check.mjs"
-  },
-  "dependencies": {},
-  "devDependencies": {
-    "@types/node": "^22.0.0",
-    "@types/vscode": "^1.90.0",
-    "esbuild": "^0.25.0",
-    "typescript": "^5.6.0"
+   }
   }
+ },
+ "scripts": {
+  "build": "node esbuild.mjs",
+  "watch": "node esbuild.mjs --watch",
+  "build:test": "esbuild test/smoke.ts --bundle --platform=node --format=cjs --alias:vscode=./test/vscode-mock.ts --outfile=dist-test/smoke.cjs",
+  "test": "npm run build && npm run build:test && node dist-test/smoke.cjs",
+  "test:cli": "node test/cli-test.mjs",
+  "test:offline": "npm run build && node test/cli-offline-test.mjs",
+  "package": "npm run build && npx @vscode/vsce package --no-dependencies",
+  "typecheck": "tsc --noEmit",
+  "e2e": "node scripts/e2e-check.mjs",
+  "e2e:write": "node scripts/e2e-write-check.mjs"
+ },
+ "dependencies": {},
+ "devDependencies": {
+  "@types/node": "^22.0.0",
+  "@types/vscode": "^1.90.0",
+  "esbuild": "^0.25.0",
+  "typescript": "^5.6.0"
+ }
 }

@@ -240,3 +240,13 @@ VS Code 的默认 `files.exclude` 不含 `node_modules`，所以 `**/*.md` 的�
 
 网络侧记一条：本机 `github.com` 主站在 2026-12-10 13:20 后被阻断（curl 超时），而 `api.github.com` 正常；
 `git push` 走主站因此失败，暂时只能等恢复或走 `gh api` 的 Git Data 接口。
+
+## 十、0.5.5 —— 调试能力从「默认关闭」搬到默认开启
+
+| 改动 | 结论 |
+|---|---|
+| 四个 debug 工具 `group: "collaborate"` → `"run"` | collaborate 默认关闭，把「下断点看运行时」放那里等于没做；run 组本来就默认开 |
+| 默认工具数 41 → 45，全开 50 | sense 21 / edit 15 / run 8 / collaborate 5 |
+| 离线目录断言同步 | 默认 45；`--groups sense,collaborate` 27；collaborate 仍隐藏 `execute_vscode_command` |
+
+这一版没有改任何工具实现，只改了归属 —— 但效果是「默认能力集」多出四件调试工具。

@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+// 调试四件套注册在 run 组：collaborate 默认关闭，而"下断点看运行时"是日常动作，不该要用户先开组。
 import { debugState, setBreakpoints, startDebug, stopDebug } from "../services/debug";
 import { execute as executeVscodeCommand, listCommands } from "../services/commands";
 import { focusEditor, previewUrl } from "../services/nav";
@@ -8,7 +9,7 @@ import type { ToolDefinition } from "../core/types";
 export const collaborateTools: ToolDefinition[] = [
   {
     name: "debug_state",
-    group: "collaborate",
+    group: "run",
     title: "调试状态",
     description: "报告是否有调试会话在运行、其类型以及断点数量。",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
@@ -16,7 +17,7 @@ export const collaborateTools: ToolDefinition[] = [
   },
   {
     name: "debug_start",
-    group: "collaborate",
+    group: "run",
     title: "启动调试",
     description:
       "按 launch 配置名、按调试器类型，或给一份完整配置对象来启动调试会话。" +
@@ -40,7 +41,7 @@ export const collaborateTools: ToolDefinition[] = [
   },
   {
     name: "debug_stop",
-    group: "collaborate",
+    group: "run",
     title: "停止调试",
     description: "停止当前活动的调试会话。",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
@@ -48,7 +49,7 @@ export const collaborateTools: ToolDefinition[] = [
   },
   {
     name: "set_breakpoints",
-    group: "collaborate",
+    group: "run",
     title: "设置断点",
     description: "在文件的指定行（从 1 开始）设置源码断点。",
     inputSchema: {

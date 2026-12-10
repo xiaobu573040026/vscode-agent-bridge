@@ -204,6 +204,7 @@ VS Code 1.149.0 / Windows 11 / Node 24，扩展装进真实编辑器后逐项调
 | `execute_command` | ⚠️ | 在集成终端里执行，人看得见，回传输出与退出码 |
 | `get_terminal_output` | | 读取捕获的输出（已去 ANSI）；`tailLines` 按行取尾，回 `lines` |
 | `list_terminals` | | 列出受管终端 |
+| `set_breakpoints` | | 按行号（1 起）下源码断点 |
 
 ### collaborate —— 协同（默认关闭）
 
@@ -212,7 +213,6 @@ VS Code 1.149.0 / Windows 11 / Node 24，扩展装进真实编辑器后逐项调
 | `debug_state` | | 调试会话状态与断点数 |
 | `debug_start` | ⚠️ | 按 launch 配置名 / 调试器类型 / 完整配置启动调试 |
 | `debug_stop` | | 停止调试 |
-| `set_breakpoints` | | 按行号下断点 |
 | `focus_editor` | | 把光标移到指定位置并居中显示 |
 | `preview_url` | | 在浏览器打开本地服务地址 |
 | `list_vscode_commands` | | 搜索命令 ID |
