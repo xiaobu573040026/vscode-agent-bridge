@@ -54,6 +54,11 @@ interface Options {
   spawnTimeoutMs: number;
   /** --reuse-window 会替换用户当前窗口内容，默认关闭。 */
   reuseWindow: boolean;
+  /**
+   * 请求级审批模式：覆盖扩展设置 security.approvalMode 一次。
+   * 写类工具的脚本化回归靠它（--approval-mode never），不必改用户设置。
+   */
+  approvalMode?: "always" | "destructive-only" | "never";
   /** 离线清单暴露哪些工具组；默认与扩展默认一致。 */
   groups?: ToolGroup[];
 }
@@ -107,6 +112,12 @@ function parseArgs(argv: string[]): Options {
       const value = flagValue(argv, ++i, a);
       if (value !== "yaml" && value !== "json") usageError("invalid --format: " + value + " (expected yaml or json)");
       opts.format = value;
+    } else if (a === "--approval-mode") {
+      const value = flagValue(argv, ++i, a);
+      if (value !== "always" && value !== "destructive-only" && value !== "never") {
+        usageError("invalid --approval-mode: " + value + " (expected always, destructive-only or never)");
+      }
+      opts.approvalMode = value;
     } else if (a === "--server-name") {
       opts.serverName = flagValue(argv, ++i, a);
     } else if (a === "--spawn") {
@@ -565,7 +576,11 @@ async function main(): Promise<void> {
     return;
   }
 
-  const res = (await rpcOnce(opts, "tools/call", { name: opts.tool, arguments: opts.args }, BACKEND_TIMEOUT_MS)) as {
+  const res = (await rpcOnce(opts, "tools/call", {
+    name: opts.tool,
+    arguments: opts.args,
+    ...(opts.approvalMode ? { approvalMode: opts.approvalMode } : {}),
+  }, BACKEND_TIMEOUT_MS)) as {
     result?: { content?: Array<{ text?: string }>; isError?: boolean };
     error?: { message?: string };
   };

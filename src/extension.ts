@@ -64,17 +64,24 @@ function makeHost(folder?: vscode.WorkspaceFolder): RpcHost {
   return {
     registry,
     groups: enabledGroups,
-    makeContext(client: string, signal?: AbortSignal): ToolContext {
+    makeContext(client: string, signal?: AbortSignal, approvalMode?: string): ToolContext {
+      // A request may pin the approval mode: "never" lets a scripted regression
+      // exercise the write tools without touching the user's setting, "always"
+      // forces a prompt for one destructive call. The setting stays the default.
+      const requested =
+        approvalMode === "always" || approvalMode === "never" || approvalMode === "destructive-only" ? approvalMode : undefined;
+      const mode = (requested ??
+        config().get<string>("security.approvalMode", "destructive-only") ??
+        "destructive-only") as ToolContext["approvalMode"];
       return {
         client,
         signal,
         // The folder a request belongs to is decided by the pipe it arrived on,
         // so a client connected to the second root gets that root's boundaries.
         workspaceFolder: folder ?? vscode.workspace.workspaceFolders?.[0],
-        approvalMode: (config().get<string>("security.approvalMode", "destructive-only") as ToolContext["approvalMode"]) ?? "destructive-only",
+        approvalMode: mode,
         log,
         async requireApproval(reason: string): Promise<boolean> {
-          const mode = config().get<string>("security.approvalMode", "destructive-only");
           if (mode === "never") return true;
           // A notification nobody answers never resolves, so an agent session used to
           // hang until the MCP client gave up. Answer for the human after a bound and

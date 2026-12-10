@@ -1,23 +1,23 @@
 # vsab 状态与关键实现记录
 
-更新时间：2026-12-08 22:55（Asia/Shanghai）
-版本：0.1.9（扩展）+ DSH profile 内 `dsh-vsab-bridge` bundle 0.1.0（手工同步 `lib/cli.cjs`）
+更新时间：2026-12-10 10:11（Asia/Shanghai）
+版本：0.5.2（扩展）+ DSH profile 内 `dsh-vsab-bridge` bundle（手工同步 `lib/cli.cjs`）
 
 ## 一、当前可用状态（诚实分级）
 
 | 能力 | 状态 |
 |---|---|
-| DSH 侧 `mcp__vscode__*` 工具可见 | 已修复并验证（16 → **34**，collaborate 组默认关） |
-| 端到端实调（`list_workspaces` / `get_diagnostics` / `list_directory` / `find_files` / `search_files` / `get_file_info` / `read_files`） | 已修复并验证 |
-| 冷启动自动拉起 VS Code（无通道、无残留） | 已修复并验证（实测 21.1s / 28s / 31s，重试逻辑上线后未再失败） |
-| 冷启动（残留 Code.exe 场景） | 已修复并验证（`maxLaunches` + `retryEveryMs`；干净环境才可靠，残留实例仍建议先关） |
+| DSH 侧 `mcp__vscode__*` 工具可见 | 已修复并验证（默认 **40**，collaborate 组默认关；4 组全开 49） |
+| 端到端实调·只读 | 已修复并验证（`npm run e2e` → **26/26**，走 CLI → 管道 → 扩展同一条链路） |
+| 端到端实调·写类 | 已修复并验证（`npm run e2e:write` → **13/13**，沙箱建一次性 git 仓库，用例结束删掉） |
+| 冷启动自动拉起 VS Code | 已修复并验证（22–34s；`--spawn-timeout` 默认 90s + 30s 重发、最多 2 次） |
 | 结果字符预算（默认 40000，头 60%/尾 40%） | 已修复并验证（`vsab.limits.maxResultChars`） |
 | 危险命令硬门控（9 类 + rm/dd 解析） | 已实现并单测验证（`vsab.security.allowDangerousCommands`） |
-| `find_files` 默认排除 node_modules 等重目录 | 已实现并实调验证（`excludedHeavy:true`） |
-| `create_file` / `rename_file` / `code_actions` | 已实现，typecheck+smoke 通过，**端到端实调待做** |
-| 对标上游 Scout 报告的其余能力（`run_and_check`、`get_symbol_documentation`、诊断范围过滤等） | 待实现 |
+| 请求级审批模式（0.5.2） | 已实现并实调验证（`approvalMode` 随请求；CLI `--approval-mode`） |
+| 符号工具对冷文件的首次调用（0.5.2） | 已修复并实调验证（provider 首答为空 → 等 400ms 重试两次） |
+| 对标上游 Scout 报告的其余能力 | 19 项已落地（见 `docs/UPSTREAM-COMPARISON.md`），其余为低收益项 |
 
-工具分组实数（`allTools` = 34）：sense 16 / edit 14 / run 4 / collaborate 9。
+工具分组实数（4 组全开 49）：sense 21 / edit 15 / run 4 / collaborate 9；默认（collaborate 关）**40**。
 
 ## 二、本轮新增/修改
 
@@ -168,11 +168,24 @@ VS Code 的默认 `files.exclude` 不含 `node_modules`，所以 `**/*.md` 的�
 18. 0.5.1 `execute_command{command:'node -e "console.log(2)"}` → `{terminal,output,timedOut,executedIn:"terminal"}`：
     修前抛 `Cannot read properties of undefined (reading 'then')`（`TerminalShellExecution.exitCode` 在部分构建上是 undefined）
 
+19. 0.5.2 `npm run e2e:write` → **13/13 通过**（`沙箱已清理`）：沙箱 `work/tmp/e2e-write-sandbox` 里建一次性 git 仓库，
+    `create_file(overwrite)` / `create_file(拒绝覆盖)` / `apply_edit` / `apply_edit(oldText 未命中)` /
+    `copy_file` / `rename_file` / `insert_before_symbol` / `insert_after_symbol` / `replace_symbol_body` /
+    `git_stage` / `git_stage(unstage)` / `get_changed_files` / `revert_file` 逐条断言磁盘内容，全程 12.7s
+20. 0.5.2 请求级审批：`--approval-mode never` 让 13 条写用例全过，而 `vsab.security.approvalMode` 始终没动
+    （不必改用户设置，也就不必还原）；`never` 仍受 `workspaceOnly` 与只读校验约束
+21. 0.5.2 符号冷启动：同一文件第一次 `insert_before_symbol` 报「没有符号信息」，加 400ms×2 重试后一次通过；
+    复现方式：全新沙箱里对该文件第一次调符号工具
+22. 0.5.2 `npm run e2e` 曾 2 条假失败（`get_references` / `get_blame` 报 `projects/vsab/projects/vsab/...`）——
+    根因是脚本默认工作区取了 `process.cwd()`（= 包目录 `projects/vsab`），`SYM` 前缀被拼两遍；
+    默认值改成仓库上两级后 26/26
+
 ## 六、待办（对标上游，按收益排序）
 
 - 已实现 P0 `run_and_check`（0.2.0）：跑命令前后比对诊断，回报 `introduced`/`fixed`/`settledMs`/`autoSettled`；`surface` 可选 `host`|`terminal`。0.3.0 另有 `get_git_diff`/`get_blame`/`list_conflicts` 补齐 git 侧自验。
 - 已实现 0.4.0：`get_symbol_documentation`（hover 文档 + 定义/类型定义定位）、`get_changed_files`（跨嵌套仓库改动清单）
 - 已实现 0.5.0：`get_call_hierarchy`（跨文件调用关系）、`get_signature_help`（参数提示）、`get_document_links`（文件内链接）、`git_stage`（暂存/取消暂存，走审批）
+- 已实现 0.5.2：写类工具的端到端沙箱回归（`npm run e2e:write`，13 步）、请求级 `approvalMode`（`--approval-mode`）、符号工具冷启动重试
 - P1 `check_file_exists`（已由 `get_file_info.exists` 覆盖，可不单独加）
 - P2 终端日志尾部（`get_terminal_output` 已有，补 `tailLines`）
 - P2 多根工作区下的 `dir/folder` 选择（现按活动文件夹推断）

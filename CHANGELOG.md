@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.5.2
+
+### 请求级审批模式：脚本化写操作不必改用户设置
+
+`tools/call` 现在接受请求级 `approvalMode`（`always` / `destructive-only` / `never`），覆盖一次
+`vsab.security.approvalMode`；CLI 对应新增 `--approval-mode`。此前审批模式只能从 VS Code 设置读，
+写类工具的自动化回归要么弹窗等人点、要么先改用户设置再改回来。`never` 仍然不能绕过工作区边界
+（`workspaceOnly`）与只读校验。
+
+### 符号工具首次调用不再误报「没有符号信息」
+
+`executeDocumentSymbolProvider` 对扩展宿主从未解析过的文件第一次返回空数组、第二次才答。
+`insert_before_symbol` / `insert_after_symbol` / `replace_symbol_body` 的第一次调用因此报
+「文件没有符号信息」，同一文件第二次调用却成功。现在空了会等 400ms 重试两次再报错。
+
+### 新增写类工具的端到端沙箱回归
+
+`npm run e2e:write` 在 `work/tmp/e2e-write-sandbox` 建一次性 git 仓库，13 步覆盖
+`create_file` / `apply_edit` / `copy_file` / `rename_file` / `insert_before_symbol` /
+`insert_after_symbol` / `replace_symbol_body` / `git_stage` / `git_stage(unstage)` /
+`get_changed_files` / `revert_file`，外加两个负向用例（拒绝覆盖、`oldText` 未命中时不落半截）。
+每步断言磁盘内容，结束删沙箱。写类工具此前只有手工验证。
+
+### 修 `scripts/e2e-check.mjs` 的默认工作区
+
+原用 `process.cwd()` 当工作区，而 npm 在包目录里执行脚本，于是 `projects/vsab/src/services/git.ts`
+被拼成 `projects/vsab/projects/vsab/src/...`，`get_references` / `get_blame` 假失败。
+默认值改为仓库上两级（含 `projects/vsab` 的那层，即 VS Code 实际打开的工作区）。
+
 ## 0.5.1
 
 ### `search_symbols` 支持 `kind` 过滤

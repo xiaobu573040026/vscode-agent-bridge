@@ -18,7 +18,7 @@ export const SUPPORTED_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26"];
 export interface RpcHost {
   registry: ToolRegistry;
   groups(): ReadonlySet<ToolGroup>;
-  makeContext(client: string, signal?: AbortSignal): ToolContext;
+  makeContext(client: string, signal?: AbortSignal, approvalMode?: string): ToolContext;
 }
 
 /**
@@ -110,7 +110,8 @@ export async function handleMessage(message: JsonRpcRequest, host: RpcHost, clie
       // register it anyway so two clients cannot collide on the same key.
       if (answer) activeCalls.set(key, controller);
       try {
-        const result = await host.registry.call(name, args, host.makeContext(client, controller.signal), host.groups());
+        const requestedMode = typeof params.approvalMode === "string" ? params.approvalMode : undefined;
+        const result = await host.registry.call(name, args, host.makeContext(client, controller.signal, requestedMode), host.groups());
         return answer ? ok(id, { content: [{ type: "text", text: result.text }], isError: result.isError }) : undefined;
       } finally {
         if (answer) activeCalls.delete(key);

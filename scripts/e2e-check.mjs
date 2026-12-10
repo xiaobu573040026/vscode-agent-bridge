@@ -26,7 +26,12 @@ function arg(name, fallback) {
   const i = argv.indexOf("--" + name);
   return i >= 0 && argv[i + 1] ? argv[i + 1] : fallback;
 }
-const workspace = path.resolve(arg("workspace", process.cwd()));
+// The workspace defaults to the folder that CONTAINS this repo (two levels up from
+// projects/vsab), because that is what VS Code has open and what SYM below is relative
+// to. process.cwd() is projects/vsab whenever npm runs this script from the package
+// directory, which silently resolved SYM to projects/vsab/projects/vsab/... and made
+// get_references/get_blame fail.
+const workspace = path.resolve(arg("workspace", path.resolve(repo, "..", "..")));
 const only = arg("only", "");
 const timeout = Number(arg("timeout", "120000"));
 

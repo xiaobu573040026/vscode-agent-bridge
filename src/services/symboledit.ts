@@ -164,10 +164,20 @@ function depthIsZero(parenDepth: number, braceDepth: number): boolean {
 }
 
 async function allSymbols(uri: vscode.Uri): Promise<Candidate[]> {
-  const raw = await vscode.commands.executeCommand<(vscode.DocumentSymbol | vscode.SymbolInformation)[] | undefined>(
-    "vscode.executeDocumentSymbolProvider",
-    uri,
-  );
+  const probe = () =>
+    vscode.commands.executeCommand<(vscode.DocumentSymbol | vscode.SymbolInformation)[] | undefined>(
+      "vscode.executeDocumentSymbolProvider",
+      uri,
+    );
+  let raw = await probe();
+  // The provider needs a moment after the document is first opened: the initial call
+  // on a file the extension host has never parsed comes back empty, and the next one
+  // answers. Two short retries make "first use on a cold file" reliable instead of
+  // failing with a misleading "no symbols in this file".
+  for (let attempt = 0; (!raw || !raw.length) && attempt < 2; attempt += 1) {
+    await new Promise((r) => setTimeout(r, 400));
+    raw = await probe();
+  }
   if (!raw || !raw.length) return [];
   const candidates: Candidate[] = [];
   const first = raw[0] as unknown as Record<string, unknown>;
