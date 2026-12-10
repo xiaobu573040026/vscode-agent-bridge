@@ -309,6 +309,8 @@ export interface StatusEntry {
 export interface StatusResult {
   repo: string;
   root: string;
+  /** 当前分支名；分离 HEAD 或读取失败时缺省。 */
+  branch?: string;
   total: number;
   counts: Record<string, number>;
   entries: StatusEntry[];
@@ -347,9 +349,16 @@ async function readStatus(root: string, limit: number): Promise<StatusResult> {
   }
   const counts: Record<string, number> = {};
   for (const entry of all) counts[entry.kind] = (counts[entry.kind] ?? 0) + 1;
+  let branch: string | undefined;
+  try {
+    branch = (await git(root, ["branch", "--show-current"])).trim() || undefined;
+  } catch {
+    branch = undefined;
+  }
   return {
     repo: relPath(vscode.Uri.file(root)),
     root,
+    branch,
     total: all.length,
     counts,
     entries: all.slice(0, limit),

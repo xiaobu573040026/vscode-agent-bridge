@@ -274,6 +274,14 @@ VS Code 的默认 `files.exclude` 不含 `node_modules`，所以 `**/*.md` 的�
 `variablesReference=0` 表示标量、无子项，直接返回空数组而不是发请求（否则调试器报错）。
 默认工具数 48 → 50。
 
+## 十六、0.6.1（git 状态带分支名）
+
+`get_changed_files` 的每个仓库结果新增 `branch`（`git branch --show-current`）：agent 看改动时直接知道在哪个分支，少跑一次 `git branch`。分离 HEAD 或读取失败时缺省，不报错。
+
+**实测**（本次改动就是用它自己改的）：`workspace_symbols` 定位 `StatusResult`（git.ts:309）→ `read_file_range` 读 → `apply_edit` 按行号改 interface → `replace_symbol_body` 改 `readStatus`（336-360 → 336-367，`scan-braces`）→ `get_diagnostics` 零诊断 → `npm test` 全过 → 装 0.6.1 后返回 `"branch": "main"`。
+
+工具数 **53**（默认组 48 + collaborate 5）。
+
 ## 十五、0.6.0（审批模型：让 agent 真的能用写入）
 
 | 变更 | 前 | 后 |

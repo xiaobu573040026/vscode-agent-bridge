@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1 — git_changed_files 报告当前分支
+
+- `get_changed_files` 的每个仓库结果新增 `branch` 字段（`git branch --show-current`）：agent 看改动时能直接知道在哪个分支上，不必再跑一次 `git branch`。分离 HEAD 或读取失败时字段缺省，不报错。
+- 实测：`replace_symbol_body` 改 `readStatus`（scan-braces，336-360 → 336-367），`get_diagnostics` 零诊断，`npm test` 全部通过。
 ## 0.6.0
 
 ### 编辑类工具不再走审批（实测驱动的行为变更）
