@@ -13,7 +13,7 @@
 1. `get_diagnostics` —— 任何"改之前先看现状"的第一步。便宜、不需要开窗口。
 2. `get_symbol_info`（`kinds: ["definition","hover","signature"]`）—— 定位到某个名字，比读整个文件省。
 3. `workspace_outline` —— 只想知道文件结构时用它，不要 `read_files` 整个 3000 行。
-4. `search_files` / `search_symbols` —— 找"在哪儿用到"，比 `grep` 多一层语言语义。
+4. `search_files` / `search_symbols` —— 找"在哪儿用到"，比 `grep` 多一层语言语义；只知道**符号名**、要问"它定义在哪个文件"用 `workspace_symbols`（真 `Ctrl+T`，冷窗口会自己唤醒语言服务再重试）。
 
 只有需要原文的时候才 `read_files` / `read_file_range`。
 
@@ -22,7 +22,7 @@
 - `edit` / `multi_edit`：精确替换，命中唯一才落盘，改坏了能看见 diff。
 - `apply_edit`：直接写盘，没有预览。适合"已经想清楚、且改动小"。
 - `propose_edit`：**人来点确认**才落盘。人不在电脑前时不要用，会一直挂着。
-- `rename_symbol`：跨文件改导入，别手工替换。
+- `rename_symbol`：跨文件改导入，别手工替换；给 `symbol`（可含 `Class.member`）即可，工具自己定位声明，不用算行列。
 - `format_document`：改完顺手格式化，省得 lint 抱怨。
 
 ### 验：`run_and_check` 是唯一能证明"没弄坏"的工具

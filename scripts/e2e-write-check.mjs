@@ -111,6 +111,11 @@ function setup() {
     ].join("\n"),
   );
   writeFileSync(join(SANDBOX, "notes.txt"), "hello\n");
+  // 让 TS 语言服务把沙箱当项目，workspace_symbols 才有索引可用。
+  writeFileSync(
+    join(SANDBOX, "tsconfig.json"),
+    JSON.stringify({ compilerOptions: { target: "ES2022", module: "ESNext", strict: true }, include: ["src/**/*.ts"] }, null, 2) + "\n",
+  );
   git("init", "-q");
   git("config", "user.email", "e2e@example.com");
   git("config", "user.name", "e2e");
@@ -224,7 +229,16 @@ function main() {
     return "fnA -> fnRenamed  " + JSON.stringify(res).slice(0, 90);
   });
 
-  // 11. git_stage
+  // 11. workspace_symbols（冷窗口自愈：首次为空会自己打开 src 文件并重试）
+  step("workspace_symbols", () => {
+    const out = call("workspace_symbols", { query: "fnRenamed", limit: 10 });
+    const text = JSON.stringify(out);
+    if (!text.includes("fnRenamed")) throw new Error(`没找到符号: ${text.slice(0, 200)}`);
+    if (!text.includes("src/a.ts")) throw new Error(`路径不对: ${text.slice(0, 200)}`);
+    return "找到 fnRenamed @ src/a.ts";
+  });
+
+  // 12. git_stage
   step("git_stage", () => {
     call("git_stage", { repo: "work/tmp/e2e-write-sandbox", paths: ["src/a.ts"] });
     const staged = git("diff", "--cached", "--name-only");
@@ -232,7 +246,7 @@ function main() {
     return "src/a.ts staged";
   });
 
-  // 12. git_stage(unstage)
+  // 13. git_stage(unstage)
   step("git_stage(unstage)", () => {
     call("git_stage", { repo: "work/tmp/e2e-write-sandbox", paths: ["src/a.ts"], unstage: true });
     const staged = git("diff", "--cached", "--name-only");
@@ -240,7 +254,7 @@ function main() {
     return "src/a.ts unstaged";
   });
 
-  // 13. get_changed_files（沙箱仓库里必须有改动）
+  // 14. get_changed_files（沙箱仓库里必须有改动）
   step("get_changed_files", () => {
     const out = call("get_changed_files", { repo: "work/tmp/e2e-write-sandbox" });
     if (!/e2e-write-sandbox/.test(out)) throw new Error(`没有找到沙箱仓库: ${out.slice(0, 160)}`);

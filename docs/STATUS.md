@@ -225,3 +225,18 @@ VS Code 的默认 `files.exclude` 不含 `node_modules`，所以 `**/*.md` 的�
 | `rename_symbol {file, symbol:"oldName", newName:"renamedFn2"}` | `applied:true`，同文件两处引用一起改掉 |
 | `workspace_symbols {query:"gitStatus"}`（冷窗口） | `src/services/git.ts:366 Function gitStatus()` —— 自愈生效 |
 | `workspace_symbols`（工作区无 tsconfig，如 Note11Tpro 根） | 返回 `[]`，属预期：没有语言服务项目就没有索引 |
+
+## 九、回归网补齐（0.5.4 同期）
+
+`scripts/e2e-write-check.mjs` 从 13 步扩到 **15 步**，把 0.5.4 的两个新入口也纳入真实链路回归：
+
+| 新增断言 | 覆盖什么 |
+|---|---|
+| `rename_symbol`（按符号名） | LSP 重命名链路 + `startLine` 1 起/0 起混用修复；断言**声明真的改名**，不是只换了引用 |
+| `workspace_symbols` | 冷窗口自愈：沙箱里补 `tsconfig.json`，断言工具自己打开 `src` 源文件重试后能返回结果 |
+
+实测 `node scripts/e2e-write-check.mjs` → **15 passed / 0 failed**。三层回归现在是：
+`npm test`（25 条编译期断言）→ `test:offline`（31 组名）→ `e2e-check`（26 项只读）→ `e2e-write-check`（15 项写入）。
+
+网络侧记一条：本机 `github.com` 主站在 2026-12-10 13:20 后被阻断（curl 超时），而 `api.github.com` 正常；
+`git push` 走主站因此失败，暂时只能等恢复或走 `gh api` 的 Git Data 接口。
