@@ -240,7 +240,16 @@ async function main(): Promise<void> {
 
   const pipeName = pipePath(ROOT);
   check("pipe path is stable for same workspace", pipeName === pipePath(ROOT + "/"), pipeName);
-  check("pipe path ignores separators", pipePath("c:/mock-workspace/") === pipePath("C:/mock-workspace"), pipePath("c:/mock-workspace/"));
+  // The `c:/` vs `C:/` half only holds where the filesystem folds case; on Linux
+  // those are two different folders, so only the separator/trailing-slash part is
+  // shared behaviour.
+  check(
+    process.platform === "linux" ? "pipe path ignores a trailing separator" : "pipe path ignores separators",
+    process.platform === "linux"
+      ? pipePath("/mock-workspace/") === pipePath("/mock-workspace")
+      : pipePath("c:/mock-workspace/") === pipePath("C:/mock-workspace"),
+    pipePath("c:/mock-workspace/"),
+  );
   // Case folding is a Windows-only concern: on Linux /home/u/Repo and /home/u/repo
   // are different folders and must not share a channel.
   check(
