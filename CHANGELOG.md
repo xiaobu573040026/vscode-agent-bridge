@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.9
+
+### 调试推进与求值自愈
+
+- **新增 `debug_continue`**：让停住的程序继续跑到下一个断点（DAP `continue`）。此前只能 `debug_stop`，多断点调试等于每个断点都要重建会话。
+- **新增 `debug_pause`**：暂停正在运行的线程（DAP `pause`）。
+- **`debug_start` 支持只给 `file`**：等价于 `type=node + program=<file>`。
+- **修复 `debug_evaluate` 求值作用域**：原来不传 `frameId` 时 DAP 在全局求值，局部变量一律 `ReferenceError`（`1+1` 却能算出 2，极易误导）。现在缺省自动取第一个帧并回传 `frameId`。
+
+实测：`i` 0 → continue → 1 → continue → 2。工具数 51 → 53。
+
+
 ## 0.5.8
 
 ### 条件断点 / logpoint / 清断点

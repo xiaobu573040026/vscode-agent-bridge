@@ -128,7 +128,7 @@ async function main(): Promise<void> {
   // written but never registered in allTools.
   // Not a fixed number: a hard count turns every new tool into a test edit, and a
   // stale constant hides a tool that silently failed to register.
-  check("tools/list returns every registered tool", tools.length === allTools.length && allTools.length >= 51, "got " + tools.length + " of " + allTools.length);
+  check("tools/list returns every registered tool", tools.length === allTools.length && allTools.length >= 53, "got " + tools.length + " of " + allTools.length);
   check("all tools expose object inputSchema", tools.every((t) => t.inputSchema.type === "object"));
   const expectedNames = [
     "get_diagnostics",

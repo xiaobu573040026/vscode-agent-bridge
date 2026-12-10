@@ -225,7 +225,7 @@ VS Code 1.149.0 / Windows 11 / Node 24，扩展装进真实编辑器后逐项调
 | `clear_breakpoints` | | 清空断点（`file` 只清该文件）；断点是累积的，`set_breakpoints` 不会覆盖旧断点 |
 | `debug_threads` | | 列出调试会话的线程（DAP `threads`） |
 | `debug_stack` | | 当前栈帧（DAP `stackTrace`），回函数名与 `文件:行:列` |
-| `debug_evaluate` | ⚠️ | 在指定栈帧上求值（DAP `evaluate`），读变量/调用纯函数 |
+| `debug_evaluate` | ⚠️ | 在栈帧上求值（DAP `evaluate`）。省略 frameId 时自动取第一个帧 —— 不取帧会在全局求值，局部变量全不可见 |
 | `debug_scopes` | | 某个栈帧的可见作用域（DAP `scopes`），每个作用域带 `variablesReference` |
 | `debug_variables` | | 展开变量容器（DAP `variables`），回名字/值/类型，子项可继续展开 |
 
@@ -236,6 +236,8 @@ VS Code 1.149.0 / Windows 11 / Node 24，扩展装进真实编辑器后逐项调
 | `debug_state` | | 调试会话状态与断点数 |
 | `debug_start` | ⚠️ | 按 launch 配置名 / 调试器类型 / 完整配置启动调试 |
 | `debug_stop` | | 停止调试 |
+| `debug_continue` | | 继续执行到下一个断点（DAP continue） |
+| `debug_pause` | | 暂停正在运行的线程（DAP pause） |
 | `focus_editor` | | 把光标移到指定位置并居中显示 |
 | `preview_url` | | 在浏览器打开本地服务地址 |
 | `list_vscode_commands` | | 搜索命令 ID |

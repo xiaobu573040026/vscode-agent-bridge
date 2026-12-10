@@ -274,6 +274,19 @@ VS Code 的默认 `files.exclude` 不含 `node_modules`，所以 `**/*.md` 的�
 `variablesReference=0` 表示标量、无子项，直接返回空数组而不是发请求（否则调试器报错）。
 默认工具数 48 → 50。
 
+## 十四、0.5.9（调试推进 + 求值自愈）
+
+| 能力 | 做法 | 实测 |
+| --- | --- | --- |
+| 继续执行 | `debug_continue`（DAP `continue`） | `i` 0 → continue → **1** → continue → **2** |
+| 暂停 | `debug_pause`（DAP `pause`） | 与 continue 共用 `firstThreadId` |
+| 只给文件启动 | `debug_start {file}` = `type=node + program` | `started:true, session:"agent-bridge: node"` |
+| 求值自愈 | `debug_evaluate` 缺 `frameId` 时自动取第一个帧 | 修前 `i` 报 ReferenceError，修后 **0** |
+
+**真缺陷**：`debugEvaluate` 原来直传 `frameId: opts.frameId`，不传时 DAP 在**全局**求值 —— `1+1` 能算但 `i`/`total` 全 ReferenceError。补 `firstFrameId(session, threadId?)` 后自愈并回传 `frameId`（实测出现过 `frameId: 0`，说明 DAP 帧号可从 0 起）。
+
+工具数 **53**（默认组 48 + collaborate 5）。
+
 ## 十三、0.5.8 —— 条件断点、logpoint 与清断点
 
 | 能力 | 机制 | 实测 |

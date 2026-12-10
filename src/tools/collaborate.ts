@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 // 调试四件套注册在 run 组：collaborate 默认关闭，而"下断点看运行时"是日常动作，不该要用户先开组。
-import { BreakpointSpec, clearBreakpoints, debugEvaluate, debugScopes, debugStack, debugState, debugThreads, debugVariables, setBreakpoints, startDebug, stopDebug } from "../services/debug";
+import { BreakpointSpec, clearBreakpoints, debugContinue, debugEvaluate, debugPause, debugScopes, debugStack, debugState, debugThreads, debugVariables, setBreakpoints, startDebug, stopDebug } from "../services/debug";
 import { execute as executeVscodeCommand, listCommands } from "../services/commands";
 import { focusEditor, previewUrl } from "../services/nav";
 import { resolveFileUri } from "../services/workspace";
@@ -34,6 +34,10 @@ export const collaborateTools: ToolDefinition[] = [
         cwd: { type: "string" },
         configuration: { type: "object", description: "完整的 DebugConfiguration 对象（会覆盖其它字段）。" },
         noDebug: { type: "boolean", default: false },
+        file: {
+          type: "string",
+          description: "只给文件时的快捷方式（等价于 type=node + program），相对 workspace 根。",
+        },
       },
       additionalProperties: false,
     },
@@ -102,6 +106,32 @@ export const collaborateTools: ToolDefinition[] = [
     handler: async (args) => previewUrl(args.url as string),
   },
   {
+    name: "debug_continue",
+    group: "run",
+    title: "继续执行",
+    description:
+      "让停住的程序继续跑（DAP continue），跑到下一个断点或结束。多断点调试的必需能力 —— " +
+      "只有 debug_stop 时只能丢掉整个会话。不给 threadId 时取第一个线程。",
+    inputSchema: {
+      type: "object",
+      properties: { threadId: { type: "integer", description: "线程 id（debug_threads 返回）。" } },
+      additionalProperties: false,
+    },
+    handler: async (args) => debugContinue(args as never),
+  },
+  {
+    name: "debug_pause",
+    group: "run",
+    title: "暂停程序",
+    description: "暂停正在运行的线程（DAP pause），用于没有断点、但想看程序此刻在哪。",
+    inputSchema: {
+      type: "object",
+      properties: { threadId: { type: "integer", description: "线程 id。" } },
+      additionalProperties: false,
+    },
+    handler: async (args) => debugPause(args as never),
+  },
+  {
     name: "clear_breakpoints",
     group: "run",
     title: "清除断点",
@@ -152,7 +182,11 @@ export const collaborateTools: ToolDefinition[] = [
       type: "object",
       properties: {
         expression: { type: "string", description: "要执行的表达式，例如 `user.name` 或 `count + 1`。" },
-        frameId: { type: "integer", description: "栈帧 id（debug_stack 返回）。" },
+        frameId: {
+          type: "integer",
+          description: "栈帧 id（debug_stack 返回）。省略时自动取第一个帧；不取帧会在全局求值，局部变量全部不可见。",
+        },
+        threadId: { type: "integer", description: "线程 id；给了 frameId 时可省略。" },
         context: { type: "string", enum: ["watch", "repl", "hover", "clipboard", "variables"], default: "watch" },
       },
       required: ["expression"],

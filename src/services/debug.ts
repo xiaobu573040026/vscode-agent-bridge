@@ -28,6 +28,8 @@ export async function startDebug(opts: {
   cwd?: string;
   configuration?: Record<string, unknown>;
   noDebug?: boolean;
+  /** 只给文件时的快捷方式：等价于 type=node + program=<file>。 */
+  file?: string;
 }): Promise<{ started: boolean; session?: string }> {
   const folder = activeFolder();
   let config: vscode.DebugConfiguration;
@@ -47,6 +49,15 @@ export async function startDebug(opts: {
       request: opts.request ?? "launch",
       name: "agent-bridge: " + opts.type,
       program: opts.program,
+      args: opts.args,
+      cwd: opts.cwd ?? folder?.uri.fsPath,
+    } as vscode.DebugConfiguration;
+  } else if (opts.file) {
+    config = {
+      type: "node",
+      request: "launch",
+      name: "agent-bridge: node",
+      program: opts.file,
       args: opts.args,
       cwd: opts.cwd ?? folder?.uri.fsPath,
     } as vscode.DebugConfiguration;
@@ -102,6 +113,27 @@ export async function setBreakpoints(
   );
   vscode.debug.addBreakpoints(points);
   return { count: points.length };
+}
+
+/** 取第一个线程 id（continue/pause 都需要它）。 */
+async function firstThreadId(session: vscode.DebugSession): Promise<number> {
+  const t = await session.customRequest("threads");
+  return (t?.threads ?? [])[0]?.id ?? 0;
+}
+
+/** 让当前线程继续跑（DAP `continue`）。不给 threadId 时取第一个线程。 */
+export async function debugContinue(opts: { threadId?: number } = {}): Promise<{ continued: boolean; threadId: number }> {
+  const session = await activeSession();
+  const threadId = opts.threadId ?? (await firstThreadId(session));
+  await session.customRequest("continue", { threadId });
+  return { continued: true, threadId };
+}
+
+export async function debugPause(opts: { threadId?: number } = {}): Promise<{ paused: boolean; threadId: number }> {
+  const session = await activeSession();
+  const threadId = opts.threadId ?? (await firstThreadId(session));
+  await session.customRequest("pause", { threadId });
+  return { paused: true, threadId };
 }
 
 /** 清空断点（给 file 时只清该文件的）。断点是累积的：多次 set_breakpoints 不会互相覆盖。 */
@@ -169,22 +201,39 @@ export async function debugStack(opts: { threadId?: number; levels?: number } = 
   return { threadId, frames, totalFrames: result?.totalFrames as number | undefined };
 }
 
+/** 取第一个线程的第一个帧 id。evaluate/scopes 都需要它 —— 缺 frameId 时 DAP 会在全局求值，局部变量全部不可见。 */
+async function firstFrameId(session: vscode.DebugSession, threadId?: number): Promise<number> {
+  let tid = threadId;
+  if (tid === undefined) {
+    const threads = await session.customRequest("threads");
+    tid = threads?.threads?.[0]?.id as number | undefined;
+    if (tid === undefined) throw new Error("调试器没有报告任何线程：程序可能还没停下来（先 debug_start + set_breakpoints）");
+  }
+  const st = await session.customRequest("stackTrace", { threadId: tid, startFrame: 0, levels: 1 });
+  const id = st?.stackFrames?.[0]?.id as number | undefined;
+  if (id === undefined) throw new Error("当前线程没有堆栈帧：程序可能已经跑完，或还没停在断点上");
+  return id;
+}
+
 /** 在指定帧上求值（DAP `evaluate`），用来读变量、调用纯函数、确认运行时真实值。 */
 export async function debugEvaluate(opts: {
   expression: string;
   frameId?: number;
+  threadId?: number;
   context?: string;
-}): Promise<{ result: string; type?: string; variablesReference?: number }> {
+}): Promise<{ result: string; type?: string; variablesReference?: number; frameId: number }> {
   const session = await activeSession();
+  const frameId = opts.frameId ?? (await firstFrameId(session, opts.threadId));
   const result = await session.customRequest("evaluate", {
     expression: opts.expression,
-    frameId: opts.frameId,
+    frameId,
     context: opts.context ?? "watch",
   });
   return {
     result: String(result?.result ?? ""),
     type: result?.type as string | undefined,
     variablesReference: result?.variablesReference as number | undefined,
+    frameId,
   };
 }
 
