@@ -182,6 +182,16 @@ VS Code 1.149.0 / Windows 11 / Node 24，扩展装进真实编辑器后逐项调
 | `get_document_links` | 文件内可跳转链接（含相对链接解析） |
 | `get_changed_files` | 跨嵌套仓库的工作树改动清单，带 `kind` 分类与每仓库计数 |
 | `workspace_symbols` | 按名字在整工作区检索符号索引（真正的 `Ctrl+T`）；冷窗口会自动唤醒语言服务后重试 |
+| `list_directory` | 列目录结构（`depth` ≤6），默认跳过 `node_modules` 等重目录，条目带 `/` 后缀表示目录 |
+| `find_files` | 按 glob 找文件，尊重 `files.exclude`/`search.exclude`，比递归读目录快 |
+| `search_files` | 全工作区文本/正则搜索，回 `文件:行:列` + 该行预览 |
+| `get_file_info` | 路径是否存在、文件还是目录、大小、行数、语言 id、缓冲是否未保存、mtime |
+| `read_files` | 一次读多个文件或片段（每项独立 `startLine`/`endLine`/`maxChars`，整次有总字符预算） |
+| `get_diagnostics_for_symbol` | 按符号聚合诊断：只回落在该符号声明范围内的，滤掉整文件噪声 |
+| `restart_language_server` | 重启某个语言服务（改过 tsconfig/依赖/生成类型后，比继续读旧诊断可靠） |
+| `get_git_diff` | 取 diff 补丁文本（默认未暂存，`staged` 取已暂存；不给 `file` 时扫候选仓库） |
+| `get_blame` | 逐行提交/作者/日期（`--line-porcelain`，与语言环境无关）；文件有未保存改动会拒绝 |
+| `list_conflicts` | 列出处于合并冲突状态的文件（工作区与暂存区两处都看） |
 
 ### edit —— 编辑
 
@@ -195,6 +205,13 @@ VS Code 1.149.0 / Windows 11 / Node 24，扩展装进真实编辑器后逐项调
 | `read_file_range` | | 读编辑器视角的文件内容（含未保存缓冲）；缓冲落后于磁盘时标记 `diskChanged` |
 | `revert_file` | ⚠️ | 丢弃缓冲、重新读盘（外部工具改过文件后用） |
 | `git_stage` | ⚠️ | 暂存 / 取消暂存路径（`unstage:true`），改索引前先经审批 |
+| `create_file` | ⚠️ | 新建并写入（父目录自动创建），默认拒绝覆盖已存在文件；改已有文件请用 `apply_edit`（有 diff 审阅、可撤销） |
+| `copy_file` | ⚠️ | 按字节复制文件（父目录自动创建），默认不覆盖；与 `rename_file` 不同，源文件保留 |
+| `rename_file` | ⚠️ | 重命名/移动文件，已打开的编辑器缓冲跟着走；import/引用**不**自动改写（那是 `rename_symbol`） |
+| `code_actions` | ⚠️ | 列出某位置可用的 code action（快速修复、`source.organizeImports`、`source.fixAll`）并可应用其中一条 |
+| `replace_symbol_body` | ⚠️ | 按符号名整体替换声明（签名 + 函数体），不必数行号；同名多个时按 `occurrence` 选 |
+| `insert_before_symbol` | ⚠️ | 在符号声明前插入文本（import、辅助函数、文档注释），不需要知道行号 |
+| `insert_after_symbol` | ⚠️ | 在符号声明结束后插入文本（新函数、下一个方法），不需要知道行号 |
 
 ### run —— 执行
 
