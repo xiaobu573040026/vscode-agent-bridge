@@ -215,7 +215,16 @@ function main() {
     return "fnA -> return 42";
   });
 
-  // 10. git_stage
+  // 10. rename_symbol（按符号名走 LSP，验证 startLine 1 起/0 起混用已修）
+  step("rename_symbol", () => {
+    const res = call("rename_symbol", { file: rel("src/a.ts"), symbol: "fnA", newName: "fnRenamed" });
+    const text = read("src/a.ts");
+    if (!text.includes("fnRenamed")) throw new Error(`未重命名: ${JSON.stringify(text.slice(0, 140))}`);
+    if (/function fnA\b/.test(text)) throw new Error("声明没改名（可能只换了引用）");
+    return "fnA -> fnRenamed  " + JSON.stringify(res).slice(0, 90);
+  });
+
+  // 11. git_stage
   step("git_stage", () => {
     call("git_stage", { repo: "work/tmp/e2e-write-sandbox", paths: ["src/a.ts"] });
     const staged = git("diff", "--cached", "--name-only");
@@ -223,7 +232,7 @@ function main() {
     return "src/a.ts staged";
   });
 
-  // 11. git_stage(unstage)
+  // 12. git_stage(unstage)
   step("git_stage(unstage)", () => {
     call("git_stage", { repo: "work/tmp/e2e-write-sandbox", paths: ["src/a.ts"], unstage: true });
     const staged = git("diff", "--cached", "--name-only");
@@ -231,7 +240,7 @@ function main() {
     return "src/a.ts unstaged";
   });
 
-  // 12. get_changed_files（沙箱仓库里必须有改动）
+  // 13. get_changed_files（沙箱仓库里必须有改动）
   step("get_changed_files", () => {
     const out = call("get_changed_files", { repo: "work/tmp/e2e-write-sandbox" });
     if (!/e2e-write-sandbox/.test(out)) throw new Error(`没有找到沙箱仓库: ${out.slice(0, 160)}`);
